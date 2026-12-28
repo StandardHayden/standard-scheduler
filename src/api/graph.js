@@ -1,0 +1,185 @@
+import { buildCalendarEventBody, buildSendMailBody } from './graph-payloads.js';
+
+const TOKEN_SKEW_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 8_000;
+
+const cache = globalThis;
+
+export function readGraphConfig(env = process.env) {
+  const tenantId = env.GRAPH_TENANT_ID?.trim() || '';
+  const clientId = env.GRAPH_CLIENT_ID?.trim() || '';
+  const clientSecret = env.GRAPH_CLIENT_SECRET?.trim() || '';
+  return {
+    tenantId,
+    clientId,
+    clientSecret,
+    mailbox: env.GRAPH_MAILBOX?.trim() || 'support@standardcomputer.com',
+    notifyTo: env.GRAPH_NOTIFY_TO?.trim() || 'support@standardcomputer.com',
+    calendarId: env.GRAPH_CALENDAR_ID?.trim() || '',
+    enabled: Boolean(tenantId && clientId && clientSecret),
+  };
+}
+
+export function logGraphStartup(env = process.env) {
+  if (!readGraphConfig(env).enabled) {
+    console.log('Graph dispatch disabled');
+  }
+}
+
+function graphState() {
+  cache.graphToken ??= { accessToken: '', expiresAt: 0 };
+  return cache.graphToken;
+}
+
+export function resetGraphTokenCache() {
+  cache.graphToken = { accessToken: '', expiresAt: 0 };
+}
+
+async function fetchWithTimeout(fetchImpl, url, options, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchImpl(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function withRetry(fn) {
+  try {
+    return await fn();
+  } catch (firstError) {
+    return fn();
+  }
+}
+
+async function getAccessToken({ config, fetchImpl, timeoutMs }) {
+  const state = graphState();
+  if (state.accessToken && Date.now() < state.expiresAt) return state.accessToken;
+
+  const body = new URLSearchParams({
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+    grant_type: 'client_credentials',
+    scope: 'https://graph.microsoft.com/.default',
+  });
+  const url = `https://login.microsoftonline.com/${encodeURIComponent(config.tenantId)}/oauth2/v2.0/token`;
+  const response = await fetchWithTimeout(
+    fetchImpl,
+    url,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body,
+    },
+    timeoutMs,
+  );
+  if (!response.ok) {
+    throw new Error(`token ${response.status}`);
+  }
+  const json = await response.json();
+  if (!json.access_token) throw new Error('token missing');
+  const expiresIn = Number(json.expires_in) || 3600;
+  state.accessToken = json.access_token;
+  state.expiresAt = Date.now() + expiresIn * 1000 - TOKEN_SKEW_MS;
+  return state.accessToken;
+}
+
+async function graphRequest({ config, fetchImpl, timeoutMs, path, method = 'GET', body }) {
+  const token = await getAccessToken({ config, fetchImpl, timeoutMs });
+  const response = await fetchWithTimeout(
+    fetchImpl,
+    `https://graph.microsoft.com/v1.0${path}`,
+    {
+      method,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    },
+    timeoutMs,
+  );
+  if (!response.ok) {
+    throw new Error(`graph ${response.status}`);
+  }
+  if (response.status === 202 || response.status === 204) return null;
+  const text = await response.text();
+  return text ? JSON.parse(text) : null;
+}
+
+function calendarPath(config) {
+  const mailbox = encodeURIComponent(config.mailbox);
+  if (config.calendarId) {
+    return `/users/${mailbox}/calendars/${encodeURIComponent(config.calendarId)}/events`;
+  }
+  return `/users/${mailbox}/events`;
+}
+
+/**
+ * Send the support email and create the Outlook event.
+ * Failures are returned, not thrown, so a booking can still succeed.
+ */
+export async function deliverBookingCreated(payload, options = {}) {
+  const config = options.config || readGraphConfig();
+  const fetchImpl = options.fetchImpl || fetch;
+  const timeoutMs = options.timeoutMs || REQUEST_TIMEOUT_MS;
+  const result = { skipped: false, mail: false, calendar: false, eventId: null, errors: [] };
+
+  if (!config.enabled) {
+    result.skipped = true;
+    return result;
+  }
+
+  try {
+    await withRetry(() =>
+      graphRequest({
+        config,
+        fetchImpl,
+        timeoutMs,
+        path: `/users/${encodeURIComponent(config.mailbox)}/sendMail`,
+        method: 'POST',
+        body: buildSendMailBody(payload, config.notifyTo),
+      }),
+    );
+    result.mail = true;
+  } catch (error) {
+    result.errors.push(`mail ${error.message || 'failed'}`);
+  }
+
+  try {
+    const created = await withRetry(() =>
+      graphRequest({
+        config,
+        fetchImpl,
+        timeoutMs,
+        path: calendarPath(config),
+        method: 'POST',
+        body: buildCalendarEventBody(payload),
+      }),
+    );
+    result.calendar = true;
+    result.eventId = created?.id || null;
+  } catch (error) {
+    result.errors.push(`calendar ${error.message || 'failed'}`);
+  }
+
+  return result;
+}
+
+export async function deleteCalendarEvent(eventId, options = {}) {
+  const config = options.config || readGraphConfig();
+  const fetchImpl = options.fetchImpl || fetch;
+  const timeoutMs = options.timeoutMs || REQUEST_TIMEOUT_MS;
+  if (!config.enabled || !eventId) return { skipped: !config.enabled, deleted: false };
+  const mailbox = encodeURIComponent(config.mailbox);
+  const path = config.calendarId
+    ? `/users/${mailbox}/calendars/${encodeURIComponent(config.calendarId)}/events/${encodeURIComponent(eventId)}`
+    : `/users/${mailbox}/events/${encodeURIComponent(eventId)}`;
+  try {
+    await withRetry(() => graphRequest({ config, fetchImpl, timeoutMs, path, method: 'DELETE' }));
+    return { skipped: false, deleted: true };
+  } catch (error) {
+    return { skipped: false, deleted: false, error: error.message || 'failed' };
+  }
+}

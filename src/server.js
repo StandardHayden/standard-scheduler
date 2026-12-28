@@ -40,6 +40,8 @@ import {
   bookingCreatedPayload,
   dispatch,
   eventTypeSavedPayload,
+  logGraphStartup,
+  testNotificationPayload,
 } from './api/index.js';
 import {
   clearStaffSession,
@@ -335,7 +337,7 @@ app.post('/e/:slug/book', publicBookingRateLimit, wrap(async (req, res) => {
   if (!booking) {
     return html(res, 'Time unavailable', `<div class="card"><h1>That time was just taken</h1><p><a class="btn" href="/e/${esc(eventType.slug)}">Pick another time</a></p></div>`);
   }
-  dispatch('booking.created', bookingCreatedPayload(booking, eventType));
+  await dispatch('booking.created', bookingCreatedPayload(booking, eventType));
   res.redirect(`/confirmation/${encodeURIComponent(booking.id)}`);
 }));
 
@@ -445,6 +447,12 @@ async function adminPage({ error = '', notice = '', staff = null } = {}) {
         <div class="hours">${hoursRows}</div>
         <p><button type="submit">Save hours</button></p>
       </form>
+      <form class="card" method="post" action="/admin/graph-test">
+        ${csrf}
+        <h2>Outlook notification</h2>
+        <p class="muted">Send a test email and calendar event so staff can verify Microsoft Graph setup.</p>
+        <p><button type="submit">Send test notification</button></p>
+      </form>
       <section class="card">
         <h2>Bookings</h2>
         <table>
@@ -500,9 +508,19 @@ app.post('/admin/bookings/:id/cancel', requireStaff, wrap(async (req, res) => {
       locationType: booking.locationType,
       description: '',
     };
-    dispatch('booking.canceled', bookingCanceledPayload(booking, eventType));
+    await dispatch('booking.canceled', bookingCanceledPayload(booking, eventType));
   }
   res.redirect('/admin');
+}));
+
+app.post('/admin/graph-test', requireStaff, wrap(async (req, res) => {
+  const result = await dispatch('booking.created', testNotificationPayload());
+  const notice = result?.skipped
+    ? 'Graph dispatch disabled'
+    : result?.mail && result?.calendar
+      ? 'Test notification sent.'
+      : 'Test notification failed. Check server logs.';
+  html(res, 'Admin', await adminPage({ notice, staff: req.staff }));
 }));
 
 
@@ -788,7 +806,7 @@ app.post('/book/:techSlug/:eventSlug', publicBookingRateLimit, wrap(async (req, 
       ),
   );
   if (!booking) return res.redirect(`/book/${tech.slug}/${eventType.slug}`);
-  dispatch('booking.created', bookingCreatedPayload(booking, eventType));
+  await dispatch('booking.created', bookingCreatedPayload(booking, eventType));
   res.redirect(`/confirmation/${encodeURIComponent(booking.id)}`);
 }));
 
@@ -799,5 +817,6 @@ app.use((error, _req, res, _next) => {
 });
 
 app.listen(PORT, '0.0.0.0', () => {
+  logGraphStartup();
   console.log(`Standard Scheduler listening on http://127.0.0.1:${PORT}`);
 });

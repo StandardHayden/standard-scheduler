@@ -67,6 +67,7 @@ function mapBooking(row) {
     timezone: row.timezone || TIMEZONE,
     createdAt: toIso(row.created_at),
     canceledAt: row.canceled_at ? toIso(row.canceled_at) : null,
+    graphEventId: row.graph_event_id || null,
   };
 }
 
@@ -372,6 +373,10 @@ export async function createBookingIfAvailable(input, isAvailable) {
     if (!(await isAvailable(bookings))) return null;
     return insertBooking(query, bookingFromInput(input));
   });
+}
+
+export async function saveBookingGraphEventId(id, graphEventId) {
+  await sql('update bookings set graph_event_id = $2 where id = $1', [id, graphEventId]);
 }
 
 export async function cancelBooking(id) {

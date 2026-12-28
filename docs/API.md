@@ -6,7 +6,7 @@ The owner integration surface lives in `src/api/`. Screens never send email. The
 
 Defined in `src/api/dispatch.js`.
 
-**TODO:** replace the `console.log` stub with real delivery (email, SMS, webhook, CRM). Keep the same function signature.
+`dispatch` keeps this signature for other destinations. When Graph env vars are set, `booking.created` also sends Outlook mail and creates a calendar event. See [OUTLOOK-SETUP.md](OUTLOOK-SETUP.md).
 
 ```js
 import { dispatch, bookingCreatedPayload } from './src/api/index.js';

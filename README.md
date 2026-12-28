@@ -29,6 +29,8 @@ Locally, data is stored in `.pglite/`. When published, the app uses Postgres via
 
 ## Outbound events
 
-This app does **not** send email or notifications. Every screen change that mutates data builds a typed payload and calls `dispatch(eventName, payload)` in `src/api/`. The current stub only logs to the console. See [docs/API.md](docs/API.md).
+Every screen change that mutates data builds a typed payload and calls `dispatch(eventName, payload)` in `src/api/`. See [docs/API.md](docs/API.md).
+
+When `GRAPH_TENANT_ID`, `GRAPH_CLIENT_ID`, and `GRAPH_CLIENT_SECRET` are set, `booking.created` emails support and creates an Outlook calendar event. Setup steps are in [docs/OUTLOOK-SETUP.md](docs/OUTLOOK-SETUP.md). If those vars are missing, the app logs `Graph dispatch disabled` and bookings still succeed.
 
 Events: `booking.created`, `booking.canceled`, `eventType.saved`, `availability.saved`.

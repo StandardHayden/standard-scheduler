@@ -72,6 +72,8 @@ export function snapshotEventType(eventType) {
     bufferMinutes: eventType.bufferMinutes ?? 0,
     locationType: eventType.locationType,
     description: eventType.description || '',
+    techId: eventType.techId || null,
+    locationNote: eventType.locationNote || '',
   };
 }
 
@@ -94,6 +96,7 @@ export function snapshotBooking(booking) {
     timezone: booking.timezone || TIMEZONE,
     createdAt: booking.createdAt,
     canceledAt: booking.canceledAt ?? null,
+    graphEventId: booking.graphEventId || null,
   };
 }
 
