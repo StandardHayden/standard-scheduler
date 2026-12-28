@@ -1,3 +1,10 @@
 {
-  "database": "postgres"
+  "database": "postgres",
+  "env": {
+    "GRAPH_TENANT_ID": "b2050f50-12ec-4411-9c63-7531d5de553f",
+    "GRAPH_CLIENT_ID": "a9506a9b-3672-4f0e-bd1f-9af7109adbeb",
+    "GRAPH_MAILBOX": "support@standardcomputer.com",
+    "GRAPH_NOTIFY_TO": "support@standardcomputer.com",
+    "GRAPH_CALENDAR_ID": ""
+  }
 }

@@ -5,17 +5,27 @@ const REQUEST_TIMEOUT_MS = 8_000;
 
 const cache = globalThis;
 
+// Public Entra identifiers for the Standard Computer scheduler app.
+// GRAPH_CLIENT_SECRET stays in the environment and is never stored here.
+export const GRAPH_PUBLIC_CONFIG = {
+  tenantId: 'b2050f50-12ec-4411-9c63-7531d5de553f',
+  clientId: 'a9506a9b-3672-4f0e-bd1f-9af7109adbeb',
+  mailbox: 'support@standardcomputer.com',
+  notifyTo: 'support@standardcomputer.com',
+  calendarId: '',
+};
+
 export function readGraphConfig(env = process.env) {
-  const tenantId = env.GRAPH_TENANT_ID?.trim() || '';
-  const clientId = env.GRAPH_CLIENT_ID?.trim() || '';
+  const tenantId = env.GRAPH_TENANT_ID?.trim() || GRAPH_PUBLIC_CONFIG.tenantId;
+  const clientId = env.GRAPH_CLIENT_ID?.trim() || GRAPH_PUBLIC_CONFIG.clientId;
   const clientSecret = env.GRAPH_CLIENT_SECRET?.trim() || '';
   return {
     tenantId,
     clientId,
     clientSecret,
-    mailbox: env.GRAPH_MAILBOX?.trim() || 'support@standardcomputer.com',
-    notifyTo: env.GRAPH_NOTIFY_TO?.trim() || 'support@standardcomputer.com',
-    calendarId: env.GRAPH_CALENDAR_ID?.trim() || '',
+    mailbox: env.GRAPH_MAILBOX?.trim() || GRAPH_PUBLIC_CONFIG.mailbox,
+    notifyTo: env.GRAPH_NOTIFY_TO?.trim() || GRAPH_PUBLIC_CONFIG.notifyTo,
+    calendarId: env.GRAPH_CALENDAR_ID?.trim() || GRAPH_PUBLIC_CONFIG.calendarId,
     enabled: Boolean(tenantId && clientId && clientSecret),
   };
 }

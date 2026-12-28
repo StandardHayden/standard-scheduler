@@ -111,16 +111,14 @@ Set these on the published app and on any server that should send Outlook notice
 
 | Name | What to put there |
 | --- | --- |
-| `GRAPH_TENANT_ID` | Directory (tenant) ID from the app registration |
-| `GRAPH_CLIENT_ID` | Application (client) ID |
-| `GRAPH_CLIENT_SECRET` | Client secret value |
+| `GRAPH_TENANT_ID` | Already set to the Standard Computer tenant ID. This is a public identifier, not a secret. |
+| `GRAPH_CLIENT_ID` | Already set to the scheduler app client ID. This is a public identifier, not a secret. |
+| `GRAPH_CLIENT_SECRET` | Client secret **Value** from Certificates & secrets. This is the only Graph secret. |
 | `GRAPH_MAILBOX` | `support@standardcomputer.com` |
 | `GRAPH_NOTIFY_TO` | `support@standardcomputer.com` |
 | `GRAPH_CALENDAR_ID` | Leave empty for the default calendar |
 
-`GRAPH_MAILBOX` and `GRAPH_NOTIFY_TO` already default to `support@standardcomputer.com` if you omit them.
-
-If the tenant ID, client ID, or client secret is missing, the app logs `Graph dispatch disabled` at startup and bookings still work.
+If the client secret is missing, the app logs `Graph dispatch disabled` at startup and bookings still work.
 
 See `.env.example` for the full list. Never commit a real secret.
 
