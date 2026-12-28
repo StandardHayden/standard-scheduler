@@ -18,7 +18,7 @@ async function staffPassword() {
     ['local_staff_password', value],
   );
   const again = await sql('select value from app_secrets where name = $1', ['local_staff_password']);
-  return again[0].value;
+  return String(again[0].value || '').trim();
 }
 
 export async function staffPasswordConfigured() {
@@ -97,8 +97,8 @@ export function clearStaffSession(res) {
 export async function passwordMatches(candidate) {
   const expected = await staffPassword();
   if (!expected) return false;
-  const a = Buffer.from(String(candidate || ''));
-  const b = Buffer.from(expected);
+  const a = Buffer.from(String(candidate || '').trim());
+  const b = Buffer.from(String(expected || '').trim());
   if (a.length !== b.length) {
     timingSafeEqual(b, b);
     return false;
