@@ -52,6 +52,7 @@ import {
   staffPasswordConfigured,
 } from './auth.js';
 import { publicBookingRateLimit } from './rate-limit.js';
+import { isValidEmail, isValidPhone, isValidStart } from './validate.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -68,6 +69,13 @@ function html(res, title, body) {
 
 function requireFields(body, fields) {
   return fields.filter((field) => !String(body[field] || '').trim());
+}
+
+function bookingInputError(body) {
+  if (!isValidStart(body.start)) return 'Choose a valid time.';
+  if (!isValidEmail(body.email)) return 'Enter a valid email.';
+  if (!isValidPhone(body.phone)) return 'Enter a valid phone number.';
+  return '';
 }
 
 async function loadEventType(slugOrId) {
@@ -282,6 +290,10 @@ app.post('/e/:slug/book', publicBookingRateLimit, wrap(async (req, res) => {
   if (missing.length) {
     return html(res, 'Missing details', `<div class="card"><p class="flash">Please fill in ${esc(missing.join(', '))}.</p><p><a href="/e/${esc(eventType.slug)}">Back</a></p></div>`);
   }
+  const invalid = bookingInputError(req.body);
+  if (invalid) {
+    return html(res, 'Invalid details', `<div class="card"><p class="flash">${esc(invalid)}</p><p><a href="/e/${esc(eventType.slug)}">Back</a></p></div>`);
+  }
   const start = String(req.body.start);
   const date = zonedParts(new Date(start)).ymd;
   const availability = await getAvailability();
@@ -493,10 +505,6 @@ app.post('/admin/bookings/:id/cancel', requireStaff, wrap(async (req, res) => {
   res.redirect('/admin');
 }));
 
-app.use((error, _req, res, _next) => {
-  console.error(error);
-  res.status(500).send('Something went wrong');
-});
 
 function hoursFromBody(body) {
   const days = {};
@@ -740,6 +748,9 @@ app.post('/book/:techSlug/:eventSlug', publicBookingRateLimit, wrap(async (req, 
   if (missing.length) {
     return res.redirect(`/book/${tech.slug}/${eventType.slug}`);
   }
+  if (bookingInputError(req.body)) {
+    return res.redirect(`/book/${tech.slug}/${eventType.slug}`);
+  }
   const start = String(req.body.start);
   const date = zonedParts(new Date(start)).ymd;
   const availability = await getEventAvailability(eventType.id);
@@ -780,6 +791,12 @@ app.post('/book/:techSlug/:eventSlug', publicBookingRateLimit, wrap(async (req, 
   dispatch('booking.created', bookingCreatedPayload(booking, eventType));
   res.redirect(`/confirmation/${encodeURIComponent(booking.id)}`);
 }));
+
+app.use((error, _req, res, _next) => {
+  console.error(error?.message || 'request failed');
+  if (res.headersSent) return;
+  res.status(500).send('Something went wrong');
+});
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Standard Scheduler listening on http://127.0.0.1:${PORT}`);
