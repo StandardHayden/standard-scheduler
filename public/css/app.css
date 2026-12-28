@@ -1,14 +1,17 @@
 :root {
-  --teal: #0F766E;
-  --teal-dark: #115E59;
-  --teal-soft: #CCFBF1;
-  --ink: #134E4A;
-  --muted: #5B716E;
-  --line: #D5E4E1;
-  --bg: #F4FBFA;
+  --orange: #FFB37A;
+  --orange-deep: #F59E5B;
+  --orange-soft: #FFE4CC;
+  --ink: #111111;
+  --muted: #4A4A4A;
+  --line: #E6E0DA;
+  --bg: #FBF7F3;
   --card: #ffffff;
+  --nav: #111111;
+  --btn: #111111;
+  --btn-hover: #2A2A2A;
   --danger: #B91C1C;
-  --shadow: 0 10px 30px rgba(15, 118, 110, 0.08);
+  --shadow: 0 10px 30px rgba(17, 17, 17, 0.08);
   font-family: "Segoe UI", system-ui, sans-serif;
 }
 
@@ -19,14 +22,15 @@ body {
   color: var(--ink);
   min-height: 100vh;
 }
-a { color: var(--teal); }
+a { color: var(--ink); }
 .top {
   display: flex;
   justify-content: space-between;
   align-items: center;
   padding: 1rem 1.5rem;
-  background: white;
-  border-bottom: 1px solid var(--line);
+  background: var(--nav);
+  color: #ffffff;
+  border-bottom: 1px solid var(--nav);
 }
 .brand {
   display: flex;
@@ -35,22 +39,22 @@ a { color: var(--teal); }
   text-decoration: none;
   color: inherit;
 }
-.brand small { display: block; color: var(--muted); font-weight: 400; }
+.brand small { display: block; color: #D0D0D0; font-weight: 400; }
 .mark {
   width: 2.4rem;
   height: 2.4rem;
   border-radius: 0.7rem;
-  background: var(--teal);
-  color: white;
+  background: var(--orange);
+  color: var(--ink);
   display: grid;
   place-items: center;
   font-weight: 700;
 }
 nav { display: flex; gap: 1rem; }
-nav a { text-decoration: none; font-weight: 600; }
+nav a { text-decoration: none; font-weight: 600; color: #ffffff; }
 main { max-width: 1040px; margin: 0 auto; padding: 1.5rem; }
 footer { text-align: center; color: var(--muted); padding: 2rem 1rem; font-size: 0.9rem; }
-h1 { margin: 0 0 0.4rem; }
+h1 { margin: 0 0 0.4rem; color: var(--ink); }
 .lead { color: var(--muted); margin-top: 0; }
 .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
 .card {
@@ -60,12 +64,12 @@ h1 { margin: 0 0 0.4rem; }
   padding: 1.1rem 1.2rem;
   box-shadow: var(--shadow);
 }
-.card h2 { margin: 0 0 0.35rem; font-size: 1.15rem; }
+.card h2 { margin: 0 0 0.35rem; font-size: 1.15rem; color: var(--ink); }
 .meta { color: var(--muted); font-size: 0.92rem; }
 .btn, button, input[type="submit"] {
   display: inline-block;
-  background: var(--teal);
-  color: white;
+  background: var(--btn);
+  color: #ffffff;
   border: 0;
   border-radius: 0.6rem;
   padding: 0.65rem 1rem;
@@ -73,8 +77,8 @@ h1 { margin: 0 0 0.4rem; }
   text-decoration: none;
   cursor: pointer;
 }
-.btn:hover, button:hover { background: var(--teal-dark); }
-.btn.secondary { background: white; color: var(--teal); border: 1px solid var(--teal); }
+.btn:hover, button:hover { background: var(--btn-hover); }
+.btn.secondary { background: white; color: var(--ink); border: 1px solid var(--ink); }
 .layout-2 { display: grid; gap: 1.25rem; grid-template-columns: 1.1fr 0.9fr; }
 @media (max-width: 800px) { .layout-2 { grid-template-columns: 1fr; } }
 .cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
@@ -88,8 +92,8 @@ h1 { margin: 0 0 0.4rem; }
   min-height: 2.6rem;
   border-radius: 0.55rem;
   border: 1px solid transparent;
-  background: #EEF6F5;
-  color: #9BB0AD;
+  background: #F3EEE9;
+  color: #8A8178;
   display: grid;
   place-items: center;
   text-decoration: none;
@@ -100,20 +104,20 @@ h1 { margin: 0 0 0.4rem; }
   color: var(--ink);
   font-weight: 650;
 }
-.day.open:hover, .day.selected { background: var(--teal); color: white; border-color: var(--teal); }
+.day.open:hover, .day.selected { background: var(--orange-deep); color: var(--ink); border-color: var(--orange-deep); }
 .slots { display: grid; gap: 0.5rem; }
 .slot {
   display: block;
   text-align: center;
   padding: 0.7rem;
-  border: 1px solid var(--teal);
+  border: 1px solid var(--ink);
   border-radius: 0.6rem;
   text-decoration: none;
-  color: var(--teal);
+  color: var(--ink);
   font-weight: 650;
   background: white;
 }
-.slot:hover { background: var(--teal-soft); }
+.slot:hover { background: var(--orange-soft); }
 label { display: block; font-weight: 650; margin: 0.8rem 0 0.3rem; }
 input, select, textarea {
   width: 100%;
@@ -124,7 +128,7 @@ input, select, textarea {
 }
 textarea { min-height: 6rem; }
 .flash { background: #FEF2F2; color: var(--danger); padding: 0.7rem 0.9rem; border-radius: 0.6rem; }
-.ok { background: var(--teal-soft); color: var(--teal-dark); padding: 0.7rem 0.9rem; border-radius: 0.6rem; }
+.ok { background: var(--orange-soft); color: var(--ink); padding: 0.7rem 0.9rem; border-radius: 0.6rem; }
 table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
 th, td { text-align: left; padding: 0.55rem 0.4rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .hours { display: grid; gap: 0.5rem; }
@@ -134,7 +138,7 @@ th, td { text-align: left; padding: 0.55rem 0.4rem; border-bottom: 1px solid var
 .big-copy { font-size: 1.05rem; padding: 0.85rem 1.2rem; }
 .created-link { margin-bottom: 1rem; }
 .share-link { word-break: break-all; }
-.booking-body { background: #e8eef0; }
+.booking-body { background: #F3EEE9; }
 .calendly-shell { min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; }
 .calendly-card {
   width: min(980px, 100%);
@@ -165,12 +169,12 @@ th, td { text-align: left; padding: 0.55rem 0.4rem; border-bottom: 1px solid var
   position: relative;
 }
 .pick-day.open {
-  background: #CCFBF1;
-  color: #0F766E;
+  background: var(--orange-soft);
+  color: var(--ink);
   font-weight: 800;
   cursor: pointer;
 }
-.pick-day.open.selected, .pick-day.open:hover { background: #0F766E; color: white; }
+.pick-day.open.selected, .pick-day.open:hover { background: var(--orange-deep); color: var(--ink); }
 .pick-day.today span::after, .muted-day.today span::after {
   content: "";
   width: 4px;
@@ -181,9 +185,10 @@ th, td { text-align: left; padding: 0.55rem 0.4rem; border-bottom: 1px solid var
   bottom: 4px;
 }
 .slots-pane .slot { width: 100%; }
-.slot.selected { background: #0F766E; color: white; }
+.slot.selected { background: var(--orange); color: var(--ink); }
 .hidden { display: none !important; }
-.back-link { background: none; color: #0F766E; padding: 0; margin-bottom: 0.75rem; }
+.back-link { background: none; color: var(--ink); padding: 0; margin-bottom: 0.75rem; }
+.back-link:hover { background: var(--orange-soft); color: var(--ink); }
 .tz-label { margin-top: 1rem; }
 @media (max-width: 800px) {
   .calendly-card { grid-template-columns: 1fr; }
