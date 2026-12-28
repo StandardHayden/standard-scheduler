@@ -10,10 +10,43 @@ function mapEventType(row) {
     bufferMinutes: Number(row.buffer_minutes),
     locationType: row.location_type,
     description: row.description || '',
+    techId: row.tech_id || null,
+    locationNote: row.location_note || '',
     createdAt: toIso(row.created_at),
     updatedAt: toIso(row.updated_at),
   };
 }
+
+function mapTech(row) {
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
+  };
+}
+
+export function slugify(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+const DEFAULT_HOURS = {
+  timezone: TIMEZONE,
+  days: {
+    0: { enabled: false, start: '09:00', end: '17:00' },
+    1: { enabled: true, start: '09:00', end: '17:00' },
+    2: { enabled: true, start: '09:00', end: '17:00' },
+    3: { enabled: true, start: '09:00', end: '17:00' },
+    4: { enabled: true, start: '09:00', end: '17:00' },
+    5: { enabled: true, start: '09:00', end: '17:00' },
+    6: { enabled: false, start: '09:00', end: '13:00' },
+  },
+};
 
 function mapBooking(row) {
   return {
@@ -49,8 +82,96 @@ export async function listEventTypes() {
 }
 
 export async function getEventTypeBySlug(slug) {
-  const rows = await sql('select * from event_types where slug = $1', [slug]);
+  const rows = await sql('select * from event_types where slug = $1 order by created_at asc', [slug]);
   return rows[0] ? mapEventType(rows[0]) : null;
+}
+
+export async function listTechs() {
+  const rows = await sql('select * from techs order by name asc');
+  return rows.map(mapTech);
+}
+
+export async function getTechBySlug(slug) {
+  const rows = await sql('select * from techs where slug = $1', [slug]);
+  return rows[0] ? mapTech(rows[0]) : null;
+}
+
+export async function getTechById(id) {
+  const rows = await sql('select * from techs where id = $1', [id]);
+  return rows[0] ? mapTech(rows[0]) : null;
+}
+
+export async function saveTech(name) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) throw new Error('Tech name is required');
+  const slug = slugify(trimmed);
+  if (!slug) throw new Error('Tech name must include letters or numbers');
+  const existing = await getTechBySlug(slug);
+  const now = new Date().toISOString();
+  if (existing) {
+    await sql('update techs set name = $2, updated_at = $3 where id = $1', [existing.id, trimmed, now]);
+    return { ...existing, name: trimmed, updatedAt: now };
+  }
+  const tech = {
+    id: `tech_${Date.now().toString(36)}`,
+    slug,
+    name: trimmed,
+    createdAt: now,
+    updatedAt: now,
+  };
+  await sql(
+    'insert into techs (id, slug, name, created_at, updated_at) values ($1,$2,$3,$4,$5)',
+    [tech.id, tech.slug, tech.name, tech.createdAt, tech.updatedAt],
+  );
+  return tech;
+}
+
+export async function listEventTypesForTech(techId) {
+  const rows = await sql('select * from event_types where tech_id = $1 order by name asc', [techId]);
+  return rows.map(mapEventType);
+}
+
+export async function getEventTypeForTech(techId, slug) {
+  const rows = await sql('select * from event_types where tech_id = $1 and slug = $2', [techId, slug]);
+  return rows[0] ? mapEventType(rows[0]) : null;
+}
+
+export async function getEventAvailability(eventTypeId) {
+  const rows = await sql(
+    'select weekday, enabled, start_hm, end_hm from event_hours where event_type_id = $1 order by weekday',
+    [eventTypeId],
+  );
+  if (!rows.length) return getAvailability();
+  const days = {};
+  for (let i = 0; i <= 6; i += 1) {
+    days[i] = { ...DEFAULT_HOURS.days[i] };
+  }
+  for (const row of rows) {
+    days[row.weekday] = {
+      enabled: Boolean(row.enabled),
+      start: row.start_hm,
+      end: row.end_hm,
+    };
+  }
+  return { timezone: TIMEZONE, days };
+}
+
+export async function saveEventAvailability(eventTypeId, input) {
+  for (let i = 0; i <= 6; i += 1) {
+    const src = input.days?.[i] || input.days?.[String(i)] || {};
+    const start = String(src.start || '09:00');
+    const end = String(src.end || '17:00');
+    if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) {
+      throw new Error('Hours must use HH:MM');
+    }
+    await sql(
+      `insert into event_hours (event_type_id, weekday, enabled, start_hm, end_hm)
+       values ($1, $2, $3, $4, $5)
+       on conflict (event_type_id, weekday) do update set enabled = $3, start_hm = $4, end_hm = $5`,
+      [eventTypeId, i, Boolean(src.enabled), start, end],
+    );
+  }
+  return getEventAvailability(eventTypeId);
 }
 
 export async function getEventTypeById(id) {
@@ -99,13 +220,19 @@ export async function saveEventType(input) {
   if (!Number.isFinite(bufferMinutes) || bufferMinutes < 0) {
     throw new Error('Buffer must be 0 or more minutes');
   }
-  const locationType = String(input.locationType || '');
+  const locationType = String(input.locationType || 'remote');
   if (!['phone', 'teams', 'on-site', 'remote'].includes(locationType)) {
     throw new Error('Location type must be phone, teams, on-site, or remote');
   }
+  const techId = input.techId || null;
+  const locationNote = String(input.locationNote || input.description || '').trim();
 
-  const existing = input.id ? await getEventTypeById(input.id) : await getEventTypeBySlug(slug);
-  const duplicate = await getEventTypeBySlug(slug);
+  const existing = input.id
+    ? await getEventTypeById(input.id)
+    : techId
+      ? await getEventTypeForTech(techId, slug)
+      : await getEventTypeBySlug(slug);
+  const duplicate = techId ? await getEventTypeForTech(techId, slug) : await getEventTypeBySlug(slug);
   if (duplicate && duplicate.id !== existing?.id) {
     throw new Error('Another event type already uses that slug');
   }
@@ -117,7 +244,9 @@ export async function saveEventType(input) {
     durationMinutes,
     bufferMinutes,
     locationType,
-    description: String(input.description || '').trim(),
+    description: String(input.description || locationNote).trim(),
+    techId: techId || existing?.techId || null,
+    locationNote: locationNote || existing?.locationNote || '',
     createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
@@ -126,7 +255,7 @@ export async function saveEventType(input) {
     await sql(
       `update event_types
        set slug = $2, name = $3, duration_minutes = $4, buffer_minutes = $5,
-           location_type = $6, description = $7, updated_at = $8
+           location_type = $6, description = $7, updated_at = $8, tech_id = $9, location_note = $10
        where id = $1`,
       [
         record.id,
@@ -137,13 +266,15 @@ export async function saveEventType(input) {
         record.locationType,
         record.description,
         record.updatedAt,
+        record.techId,
+        record.locationNote,
       ],
     );
   } else {
     await sql(
       `insert into event_types
-        (id, slug, name, duration_minutes, buffer_minutes, location_type, description, created_at, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        (id, slug, name, duration_minutes, buffer_minutes, location_type, description, created_at, updated_at, tech_id, location_note)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
       [
         record.id,
         record.slug,
@@ -154,6 +285,8 @@ export async function saveEventType(input) {
         record.description,
         record.createdAt,
         record.updatedAt,
+        record.techId,
+        record.locationNote,
       ],
     );
   }

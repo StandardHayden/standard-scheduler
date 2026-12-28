@@ -6,12 +6,20 @@ import {
   createBooking,
   getAvailability,
   getBooking,
+  getEventAvailability,
   getEventTypeById,
   getEventTypeBySlug,
+  getEventTypeForTech,
+  getTechBySlug,
   listBookings,
   listEventTypes,
+  listEventTypesForTech,
+  listTechs,
   saveAvailability,
+  saveEventAvailability,
   saveEventType,
+  saveTech,
+  slugify,
 } from './store.js';
 import { findSlot, generateSlots, openDaysInMonth } from './slots.js';
 import {
@@ -25,7 +33,7 @@ import {
   todayYmd,
   zonedParts,
 } from './timezone.js';
-import { esc, layout, locationLabel } from './html.js';
+import { bookingLayout, esc, formatDuration, layout, locationLabel } from './html.js';
 import {
   availabilitySavedPayload,
   bookingCanceledPayload,
@@ -421,6 +429,274 @@ app.use((error, _req, res, _next) => {
   console.error(error);
   res.status(500).send('Something went wrong');
 });
+
+function hoursFromBody(body) {
+  const days = {};
+  for (let i = 0; i <= 6; i += 1) {
+    days[i] = {
+      enabled: body[`enabled_${i}`] === 'on',
+      start: body[`start_${i}`] || '09:00',
+      end: body[`end_${i}`] || '17:00',
+    };
+  }
+  return days;
+}
+
+function hoursFields(availability) {
+  const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  return dayNames
+    .map((label, i) => {
+      const day = availability.days[i] || availability.days[String(i)] || { enabled: false, start: '09:00', end: '17:00' };
+      return `<div class="hours-row">
+        <strong>${label}</strong>
+        <label><input type="checkbox" name="enabled_${i}" ${day.enabled ? 'checked' : ''}> Open</label>
+        <input type="time" name="start_${i}" value="${esc(day.start)}">
+        <input type="time" name="end_${i}" value="${esc(day.end)}">
+      </div>`;
+    })
+    .join('');
+}
+
+app.get('/tech', wrap(async (req, res) => {
+  const techs = await listTechs();
+  const selectedSlug = String(req.query.tech || techs[0]?.slug || '');
+  const tech = selectedSlug ? await getTechBySlug(selectedSlug) : null;
+  const events = tech ? await listEventTypesForTech(tech.id) : [];
+  const editId = String(req.query.event || '');
+  const editing = events.find((eventType) => eventType.id === editId) || null;
+  const hours = editing ? await getEventAvailability(editing.id) : await getAvailability();
+  const createdPath = req.query.link ? String(req.query.link) : '';
+  const eventCards = events
+    .map((eventType) => {
+      const path = `/book/${esc(tech.slug)}/${esc(eventType.slug)}`;
+      return `<article class="card">
+        <h2>${esc(eventType.name)}</h2>
+        <p class="meta">${esc(formatDuration(eventType.durationMinutes))} · ${esc(eventType.locationNote || 'Location note pending')}</p>
+        <p><a href="/tech?tech=${esc(tech.slug)}&event=${esc(eventType.id)}">Edit</a></p>
+        <p class="share-link"><code>${path}</code></p>
+        <button class="btn copy-btn" type="button" data-copy="${path}">Copy link</button>
+      </article>`;
+    })
+    .join('');
+
+  html(
+    res,
+    'Tech',
+    `<h1>Tech menu</h1>
+     <p class="lead">Pick your name, set up a meeting type, then create a customer booking link.</p>
+     ${req.query.error ? `<p class="flash">${esc(req.query.error)}</p>` : ''}
+     ${
+       createdPath
+         ? `<div class="card created-link">
+              <h2>Customer link</h2>
+              <p class="share-link"><a href="${esc(createdPath)}">${esc(createdPath)}</a></p>
+              <button class="btn copy-btn big-copy" type="button" data-copy="${esc(createdPath)}">Copy</button>
+            </div>`
+         : ''
+     }
+     <form class="card" method="post" action="/tech/save">
+       <h2>${editing ? 'Edit meeting type' : 'Create a meeting type'}</h2>
+       ${editing ? `<input type="hidden" name="id" value="${esc(editing.id)}">` : ''}
+       <label for="techName">Your name</label>
+       <input id="techName" name="techName" list="tech-names" value="${esc(tech?.name || '')}" required>
+       <datalist id="tech-names">${techs.map((item) => `<option value="${esc(item.name)}"></option>`).join('')}</datalist>
+       <label for="title">Meeting title</label>
+       <input id="title" name="title" value="${esc(editing?.name || '')}" placeholder="Computer Installation" required>
+       <label for="durationMinutes">Duration (minutes)</label>
+       <input id="durationMinutes" name="durationMinutes" type="number" min="5" value="${editing?.durationMinutes || 90}" required>
+       <label for="locationNote">Location note</label>
+       <input id="locationNote" name="locationNote" value="${esc(editing?.locationNote || 'Web conferencing details provided upon confirmation.')}" required>
+       <h3>Available weekdays and hours</h3>
+       <div class="hours">${hoursFields(hours)}</div>
+       <p><button class="btn big-copy" type="submit">Create link</button></p>
+     </form>
+     ${tech ? `<h2>${esc(tech.name)} meeting types</h2><div class="grid">${eventCards || '<p class="muted">No meeting types yet.</p>'}</div>` : ''}
+     <script src="/js/tech.js"></script>`,
+  );
+}));
+
+app.post('/tech/save', wrap(async (req, res) => {
+  try {
+    const tech = await saveTech(req.body.techName);
+    const title = String(req.body.title || '').trim();
+    const saved = await saveEventType({
+      id: req.body.id || undefined,
+      techId: tech.id,
+      name: title,
+      slug: slugify(title),
+      durationMinutes: req.body.durationMinutes,
+      bufferMinutes: 0,
+      locationType: 'remote',
+      locationNote: req.body.locationNote,
+      description: req.body.locationNote,
+    });
+    await saveEventAvailability(saved.id, { days: hoursFromBody(req.body) });
+    const link = `/book/${tech.slug}/${saved.slug}`;
+    res.redirect(`/tech?tech=${encodeURIComponent(tech.slug)}&link=${encodeURIComponent(link)}`);
+  } catch (error) {
+    res.redirect(`/tech?error=${encodeURIComponent(error.message)}`);
+  }
+}));
+
+app.get('/api/book/:techSlug/:eventSlug/month', wrap(async (req, res) => {
+  const tech = await getTechBySlug(req.params.techSlug);
+  if (!tech) return res.status(404).json({ error: 'Unknown tech' });
+  const eventType = await getEventTypeForTech(tech.id, req.params.eventSlug);
+  if (!eventType) return res.status(404).json({ error: 'Unknown meeting type' });
+  const { year, month } = parseMonthParam(req.query.month);
+  const availability = await getEventAvailability(eventType.id);
+  const openDays = openDaysInMonth({
+    year,
+    month,
+    eventType,
+    availability,
+    bookings: await listBookings(),
+  });
+  res.json({ timezone: 'America/Chicago', year, month, openDays, today: todayYmd() });
+}));
+
+app.get('/api/book/:techSlug/:eventSlug/slots', wrap(async (req, res) => {
+  const tech = await getTechBySlug(req.params.techSlug);
+  if (!tech) return res.status(404).json({ error: 'Unknown tech' });
+  const eventType = await getEventTypeForTech(tech.id, req.params.eventSlug);
+  if (!eventType) return res.status(404).json({ error: 'Unknown meeting type' });
+  const date = String(req.query.date || '');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
+  const slots = generateSlots({
+    date,
+    eventType,
+    availability: await getEventAvailability(eventType.id),
+    bookings: await listBookings(),
+  });
+  res.json({ timezone: 'America/Chicago', date, slots });
+}));
+
+app.get('/book/:techSlug/:eventSlug', wrap(async (req, res) => {
+  const tech = await getTechBySlug(req.params.techSlug);
+  const eventType = tech ? await getEventTypeForTech(tech.id, req.params.eventSlug) : null;
+  if (!tech || !eventType) {
+    return res.status(404).send(bookingLayout({ title: 'Not found', body: '<div class="calendly-shell"><div class="calendly-card"><p>This booking link is not available.</p></div></div>' }));
+  }
+  const { year, month } = parseMonthParam(req.query.month);
+  const availability = await getEventAvailability(eventType.id);
+  const openDays = new Set(openDaysInMonth({
+    year,
+    month,
+    eventType,
+    availability,
+    bookings: await listBookings(),
+  }));
+  const today = todayYmd();
+  const prev = shiftMonth(year, month, -1);
+  const next = shiftMonth(year, month, 1);
+  const cells = monthGrid(year, month)
+    .map((ymd) => {
+      if (!ymd) return '<div></div>';
+      const dayNum = Number(ymd.slice(-2));
+      const isToday = ymd === today;
+      const isOpen = openDays.has(ymd);
+      if (!isOpen) {
+        return `<div class="pick-day muted-day${isToday ? ' today' : ''}"><span>${dayNum}</span></div>`;
+      }
+      return `<button type="button" class="pick-day open${isToday ? ' today' : ''}" data-date="${ymd}"><span>${dayNum}</span></button>`;
+    })
+    .join('');
+
+  res.type('html').send(bookingLayout({
+    title: `${eventType.name} · ${tech.name}`,
+    extraHead: `<script src="/js/book.js" defer></script>`,
+    body: `<div class="calendly-shell">
+      <article class="calendly-card" data-tech="${esc(tech.slug)}" data-event="${esc(eventType.slug)}" data-month="${year}-${pad(month)}">
+        <aside class="calendly-left">
+          <p class="tech-name">${esc(tech.name)}</p>
+          <h1>${esc(eventType.name)}</h1>
+          <p class="detail-row"><span class="icon" aria-hidden="true">🕒</span> ${esc(formatDuration(eventType.durationMinutes))}</p>
+          <p class="detail-row"><span class="icon" aria-hidden="true">📹</span> ${esc(eventType.locationNote || 'Web conferencing details provided upon confirmation.')}</p>
+        </aside>
+        <section class="calendly-right">
+          <div class="picker-pane" id="picker-pane">
+            <h2>Select a Date & Time</h2>
+            <div class="cal-head">
+              <a class="month-nav" href="/book/${esc(tech.slug)}/${esc(eventType.slug)}?month=${prev.year}-${pad(prev.month)}">‹</a>
+              <strong>${esc(monthLabel(year, month))}</strong>
+              <a class="month-nav" href="/book/${esc(tech.slug)}/${esc(eventType.slug)}?month=${next.year}-${pad(next.month)}">›</a>
+            </div>
+            <div class="cal pick-cal">
+              ${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => `<div class="dow">${d}</div>`).join('')}
+              ${cells}
+            </div>
+            <label class="tz-label">Time zone
+              <select id="tz">
+                <option selected>Central Time - US & Canada</option>
+              </select>
+            </label>
+            <p class="muted" id="tz-now"></p>
+          </div>
+          <div class="slots-pane hidden" id="slots-pane">
+            <button type="button" class="back-link" id="back-to-cal">← Back</button>
+            <h2 id="slots-heading">Select a time</h2>
+            <div class="slots" id="slot-list"></div>
+            <button type="button" class="btn hidden" id="confirm-slot">Confirm</button>
+          </div>
+          <div class="form-pane hidden" id="form-pane">
+            <button type="button" class="back-link" id="back-to-slots">← Back</button>
+            <h2>Enter Details</h2>
+            <p class="meta" id="chosen-when"></p>
+            <form method="post" action="/book/${esc(tech.slug)}/${esc(eventType.slug)}">
+              <input type="hidden" name="start" id="start-field">
+              <label for="name">Name</label>
+              <input id="name" name="name" required>
+              <label for="email">Email</label>
+              <input id="email" name="email" type="email" required>
+              <label for="phone">Phone</label>
+              <input id="phone" name="phone" required>
+              <label for="dentalOfficeName">Dental office name</label>
+              <input id="dentalOfficeName" name="dentalOfficeName" required>
+              <label for="notes">Notes</label>
+              <textarea id="notes" name="notes"></textarea>
+              <p><button type="submit">Schedule Event</button></p>
+            </form>
+          </div>
+        </section>
+      </article>
+    </div>`,
+  }));
+}));
+
+app.post('/book/:techSlug/:eventSlug', wrap(async (req, res) => {
+  const tech = await getTechBySlug(req.params.techSlug);
+  const eventType = tech ? await getEventTypeForTech(tech.id, req.params.eventSlug) : null;
+  if (!tech || !eventType) return res.status(404).send('Not found');
+  const missing = requireFields(req.body, ['name', 'email', 'phone', 'dentalOfficeName', 'start']);
+  if (missing.length) {
+    return res.redirect(`/book/${tech.slug}/${eventType.slug}`);
+  }
+  const start = String(req.body.start);
+  const date = zonedParts(new Date(start)).ymd;
+  const slot = findSlot({
+    date,
+    startIso: start,
+    eventType,
+    availability: await getEventAvailability(eventType.id),
+    bookings: await listBookings(),
+  });
+  if (!slot) return res.redirect(`/book/${tech.slug}/${eventType.slug}`);
+  const booking = await createBooking({
+    eventTypeId: eventType.id,
+    eventTypeSlug: eventType.slug,
+    eventTypeName: eventType.name,
+    locationType: eventType.locationType,
+    start: slot.start,
+    end: slot.end,
+    name: String(req.body.name).trim(),
+    email: String(req.body.email).trim(),
+    phone: String(req.body.phone).trim(),
+    dentalOfficeName: String(req.body.dentalOfficeName).trim(),
+    notes: String(req.body.notes || '').trim(),
+  });
+  dispatch('booking.created', bookingCreatedPayload(booking, eventType));
+  res.redirect(`/confirmation/${encodeURIComponent(booking.id)}`);
+}));
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`Standard Scheduler listening on http://127.0.0.1:${PORT}`);
