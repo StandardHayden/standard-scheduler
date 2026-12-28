@@ -11,6 +11,8 @@ npm start
 
 The server listens on `PORT` (default `3000`). All calendar math uses `America/Chicago`.
 
+Locally, data is stored in `.pglite/`. When published, the app uses Postgres via `DATABASE_URL`.
+
 ## Screens
 
 1. `/` — event types

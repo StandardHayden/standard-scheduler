@@ -1,122 +1,87 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { TIMEZONE } from './timezone.js';
+import { sql } from './db.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, '..', 'data');
-const DATA_FILE = path.join(DATA_DIR, 'db.json');
-
-const DEFAULT_HOURS = {
-  timezone: TIMEZONE,
-  days: {
-    0: { enabled: false, start: '09:00', end: '17:00' },
-    1: { enabled: true, start: '09:00', end: '17:00' },
-    2: { enabled: true, start: '09:00', end: '17:00' },
-    3: { enabled: true, start: '09:00', end: '17:00' },
-    4: { enabled: true, start: '09:00', end: '17:00' },
-    5: { enabled: true, start: '09:00', end: '17:00' },
-    6: { enabled: false, start: '09:00', end: '13:00' },
-  },
-};
-
-function seed() {
-  const now = new Date().toISOString();
+function mapEventType(row) {
   return {
-    eventTypes: [
-      {
-        id: 'evt_intro',
-        slug: 'intro-call',
-        name: 'Intro call',
-        durationMinutes: 30,
-        bufferMinutes: 10,
-        locationType: 'phone',
-        description: 'A short call to learn about the office and current IT pain points.',
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'evt_teams',
-        slug: 'teams-review',
-        name: 'Microsoft Teams review',
-        durationMinutes: 45,
-        bufferMinutes: 15,
-        locationType: 'teams',
-        description: 'Walk through Teams, email, and file sharing for the practice.',
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'evt_onsite',
-        slug: 'on-site-visit',
-        name: 'On-site visit',
-        durationMinutes: 60,
-        bufferMinutes: 30,
-        locationType: 'on-site',
-        description: 'A technician visits the dental office for hands-on support.',
-        createdAt: now,
-        updatedAt: now,
-      },
-      {
-        id: 'evt_remote',
-        slug: 'remote-support',
-        name: 'Remote support session',
-        durationMinutes: 30,
-        bufferMinutes: 0,
-        locationType: 'remote',
-        description: 'Remote session for workstations, imaging PCs, or practice software.',
-        createdAt: now,
-        updatedAt: now,
-      },
-    ],
-    availability: structuredClone(DEFAULT_HOURS),
-    bookings: [],
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    durationMinutes: Number(row.duration_minutes),
+    bufferMinutes: Number(row.buffer_minutes),
+    locationType: row.location_type,
+    description: row.description || '',
+    createdAt: toIso(row.created_at),
+    updatedAt: toIso(row.updated_at),
   };
 }
 
-function ensureFile() {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (!fs.existsSync(DATA_FILE)) {
-    fs.writeFileSync(DATA_FILE, JSON.stringify(seed(), null, 2));
+function mapBooking(row) {
+  return {
+    id: row.id,
+    eventTypeId: row.event_type_id,
+    eventTypeSlug: row.event_type_slug,
+    eventTypeName: row.event_type_name,
+    locationType: row.location_type,
+    start: toIso(row.start_at),
+    end: toIso(row.end_at),
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    dentalOfficeName: row.dental_office_name,
+    notes: row.notes || '',
+    status: row.status,
+    timezone: row.timezone || TIMEZONE,
+    createdAt: toIso(row.created_at),
+    canceledAt: row.canceled_at ? toIso(row.canceled_at) : null,
+  };
+}
+
+function toIso(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString();
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toISOString();
+}
+
+export async function listEventTypes() {
+  const rows = await sql('select * from event_types order by name asc');
+  return rows.map(mapEventType);
+}
+
+export async function getEventTypeBySlug(slug) {
+  const rows = await sql('select * from event_types where slug = $1', [slug]);
+  return rows[0] ? mapEventType(rows[0]) : null;
+}
+
+export async function getEventTypeById(id) {
+  const rows = await sql('select * from event_types where id = $1', [id]);
+  return rows[0] ? mapEventType(rows[0]) : null;
+}
+
+export async function getAvailability() {
+  const rows = await sql('select weekday, enabled, start_hm, end_hm from availability order by weekday');
+  const days = {};
+  for (const row of rows) {
+    days[row.weekday] = {
+      enabled: Boolean(row.enabled),
+      start: row.start_hm,
+      end: row.end_hm,
+    };
   }
+  return { timezone: TIMEZONE, days };
 }
 
-export function readDb() {
-  ensureFile();
-  return JSON.parse(fs.readFileSync(DATA_FILE, 'utf8'));
+export async function listBookings() {
+  const rows = await sql('select * from bookings order by start_at asc');
+  return rows.map(mapBooking);
 }
 
-export function writeDb(db) {
-  ensureFile();
-  fs.writeFileSync(DATA_FILE, JSON.stringify(db, null, 2));
+export async function getBooking(id) {
+  const rows = await sql('select * from bookings where id = $1', [id]);
+  return rows[0] ? mapBooking(rows[0]) : null;
 }
 
-export function listEventTypes() {
-  return readDb().eventTypes;
-}
-
-export function getEventTypeBySlug(slug) {
-  return readDb().eventTypes.find((eventType) => eventType.slug === slug) || null;
-}
-
-export function getEventTypeById(id) {
-  return readDb().eventTypes.find((eventType) => eventType.id === id) || null;
-}
-
-export function getAvailability() {
-  return readDb().availability;
-}
-
-export function listBookings() {
-  return readDb().bookings.slice().sort((a, b) => a.start.localeCompare(b.start));
-}
-
-export function getBooking(id) {
-  return readDb().bookings.find((booking) => booking.id === id) || null;
-}
-
-export function saveEventType(input) {
-  const db = readDb();
+export async function saveEventType(input) {
   const now = new Date().toISOString();
   const slug = String(input.slug || '')
     .trim()
@@ -139,36 +104,63 @@ export function saveEventType(input) {
     throw new Error('Location type must be phone, teams, on-site, or remote');
   }
 
-  const existingIndex = input.id
-    ? db.eventTypes.findIndex((eventType) => eventType.id === input.id)
-    : db.eventTypes.findIndex((eventType) => eventType.slug === slug);
-
-  const duplicate = db.eventTypes.find(
-    (eventType) => eventType.slug === slug && eventType.id !== (input.id || db.eventTypes[existingIndex]?.id),
-  );
-  if (duplicate) throw new Error('Another event type already uses that slug');
+  const existing = input.id ? await getEventTypeById(input.id) : await getEventTypeBySlug(slug);
+  const duplicate = await getEventTypeBySlug(slug);
+  if (duplicate && duplicate.id !== existing?.id) {
+    throw new Error('Another event type already uses that slug');
+  }
 
   const record = {
-    id: existingIndex >= 0 ? db.eventTypes[existingIndex].id : `evt_${Date.now().toString(36)}`,
+    id: existing?.id || `evt_${Date.now().toString(36)}`,
     slug,
     name,
     durationMinutes,
     bufferMinutes,
     locationType,
     description: String(input.description || '').trim(),
-    createdAt: existingIndex >= 0 ? db.eventTypes[existingIndex].createdAt : now,
+    createdAt: existing?.createdAt || now,
     updatedAt: now,
   };
 
-  if (existingIndex >= 0) db.eventTypes[existingIndex] = record;
-  else db.eventTypes.push(record);
-  writeDb(db);
+  if (existing) {
+    await sql(
+      `update event_types
+       set slug = $2, name = $3, duration_minutes = $4, buffer_minutes = $5,
+           location_type = $6, description = $7, updated_at = $8
+       where id = $1`,
+      [
+        record.id,
+        record.slug,
+        record.name,
+        record.durationMinutes,
+        record.bufferMinutes,
+        record.locationType,
+        record.description,
+        record.updatedAt,
+      ],
+    );
+  } else {
+    await sql(
+      `insert into event_types
+        (id, slug, name, duration_minutes, buffer_minutes, location_type, description, created_at, updated_at)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [
+        record.id,
+        record.slug,
+        record.name,
+        record.durationMinutes,
+        record.bufferMinutes,
+        record.locationType,
+        record.description,
+        record.createdAt,
+        record.updatedAt,
+      ],
+    );
+  }
   return record;
 }
 
-export function saveAvailability(input) {
-  const db = readDb();
-  const days = {};
+export async function saveAvailability(input) {
   for (let i = 0; i <= 6; i += 1) {
     const src = input.days?.[i] || input.days?.[String(i)] || {};
     const start = String(src.start || '09:00');
@@ -176,19 +168,17 @@ export function saveAvailability(input) {
     if (!/^\d{2}:\d{2}$/.test(start) || !/^\d{2}:\d{2}$/.test(end)) {
       throw new Error('Hours must use HH:MM');
     }
-    days[i] = {
-      enabled: Boolean(src.enabled),
-      start,
-      end,
-    };
+    await sql(
+      `insert into availability (weekday, enabled, start_hm, end_hm)
+       values ($1, $2, $3, $4)
+       on conflict (weekday) do update set enabled = $2, start_hm = $3, end_hm = $4`,
+      [i, Boolean(src.enabled), start, end],
+    );
   }
-  db.availability = { timezone: TIMEZONE, days };
-  writeDb(db);
-  return db.availability;
+  return getAvailability();
 }
 
-export function createBooking(input) {
-  const db = readDb();
+export async function createBooking(input) {
   const booking = {
     id: `bkg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     eventTypeId: input.eventTypeId,
@@ -201,29 +191,44 @@ export function createBooking(input) {
     email: input.email,
     phone: input.phone,
     dentalOfficeName: input.dentalOfficeName,
-    notes: input.notes,
+    notes: input.notes || '',
     status: 'confirmed',
     timezone: TIMEZONE,
     createdAt: new Date().toISOString(),
     canceledAt: null,
   };
-  db.bookings.push(booking);
-  writeDb(db);
+  await sql(
+    `insert into bookings
+      (id, event_type_id, event_type_slug, event_type_name, location_type, start_at, end_at,
+       name, email, phone, dental_office_name, notes, status, timezone, created_at, canceled_at)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+    [
+      booking.id,
+      booking.eventTypeId,
+      booking.eventTypeSlug,
+      booking.eventTypeName,
+      booking.locationType,
+      booking.start,
+      booking.end,
+      booking.name,
+      booking.email,
+      booking.phone,
+      booking.dentalOfficeName,
+      booking.notes,
+      booking.status,
+      booking.timezone,
+      booking.createdAt,
+      booking.canceledAt,
+    ],
+  );
   return booking;
 }
 
-export function cancelBooking(id) {
-  const db = readDb();
-  const booking = db.bookings.find((item) => item.id === id);
-  if (!booking) return null;
-  if (booking.status === 'canceled') return booking;
-  booking.status = 'canceled';
-  booking.canceledAt = new Date().toISOString();
-  writeDb(db);
-  return booking;
-}
-
-export function resetForTests(snapshot) {
-  if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(DATA_FILE, JSON.stringify(snapshot ?? seed(), null, 2));
+export async function cancelBooking(id) {
+  const existing = await getBooking(id);
+  if (!existing) return null;
+  if (existing.status === 'canceled') return existing;
+  const canceledAt = new Date().toISOString();
+  await sql(`update bookings set status = 'canceled', canceled_at = $2 where id = $1`, [id, canceledAt]);
+  return { ...existing, status: 'canceled', canceledAt };
 }

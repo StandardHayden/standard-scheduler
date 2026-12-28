@@ -37,6 +37,7 @@ import {
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
@@ -47,22 +48,25 @@ function html(res, title, body) {
 }
 
 function requireFields(body, fields) {
-  const missing = fields.filter((field) => !String(body[field] || '').trim());
-  return missing;
+  return fields.filter((field) => !String(body[field] || '').trim());
 }
 
-app.get('/api/event-types', (_req, res) => {
-  res.json({ timezone: 'America/Chicago', eventTypes: listEventTypes() });
-});
+async function loadEventType(slugOrId) {
+  return (await getEventTypeBySlug(slugOrId)) || (await getEventTypeById(slugOrId));
+}
 
-app.get('/api/bookings', (_req, res) => {
-  res.json({ timezone: 'America/Chicago', bookings: listBookings() });
-});
+app.get('/api/event-types', wrap(async (_req, res) => {
+  res.json({ timezone: 'America/Chicago', eventTypes: await listEventTypes() });
+}));
 
-app.get('/api/slots', (req, res) => {
+app.get('/api/bookings', wrap(async (_req, res) => {
+  res.json({ timezone: 'America/Chicago', bookings: await listBookings() });
+}));
+
+app.get('/api/slots', wrap(async (req, res) => {
   const slug = String(req.query.eventType || '');
   const date = String(req.query.date || '');
-  const eventType = getEventTypeBySlug(slug) || getEventTypeById(slug);
+  const eventType = await loadEventType(slug);
   if (!eventType) return res.status(404).json({ error: 'Unknown event type' });
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return res.status(400).json({ error: 'date must be YYYY-MM-DD' });
@@ -70,8 +74,8 @@ app.get('/api/slots', (req, res) => {
   const slots = generateSlots({
     date,
     eventType,
-    availability: getAvailability(),
-    bookings: listBookings(),
+    availability: await getAvailability(),
+    bookings: await listBookings(),
   });
   res.json({
     timezone: 'America/Chicago',
@@ -79,10 +83,10 @@ app.get('/api/slots', (req, res) => {
     date,
     slots,
   });
-});
+}));
 
-app.get('/', (_req, res) => {
-  const cards = listEventTypes()
+app.get('/', wrap(async (_req, res) => {
+  const cards = (await listEventTypes())
     .map(
       (eventType) => `
       <article class="card">
@@ -102,18 +106,18 @@ app.get('/', (_req, res) => {
      <p class="lead">Pick a meeting type for your dental office. All times are Central Time.</p>
      <div class="grid">${cards}</div>`,
   );
-});
+}));
 
-app.get('/e/:slug', (req, res) => {
-  const eventType = getEventTypeBySlug(req.params.slug);
+app.get('/e/:slug', wrap(async (req, res) => {
+  const eventType = await getEventTypeBySlug(req.params.slug);
   if (!eventType) return res.status(404).send(layout({ title: 'Not found', body: '<h1>Event type not found</h1>' }));
 
   const { year, month } = parseMonthParam(req.query.month);
   const selected = typeof req.query.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.date)
     ? req.query.date
     : null;
-  const availability = getAvailability();
-  const bookings = listBookings();
+  const availability = await getAvailability();
+  const bookings = await listBookings();
   const openDays = new Set(
     openDaysInMonth({ year, month, eventType, availability, bookings }),
   );
@@ -170,10 +174,10 @@ app.get('/e/:slug', (req, res) => {
        </section>
      </div>`,
   );
-});
+}));
 
-app.get('/e/:slug/book', (req, res) => {
-  const eventType = getEventTypeBySlug(req.params.slug);
+app.get('/e/:slug/book', wrap(async (req, res) => {
+  const eventType = await getEventTypeBySlug(req.params.slug);
   if (!eventType) return res.status(404).send('Not found');
   const start = String(req.query.start || '');
   const date = start ? zonedParts(new Date(start)).ymd : '';
@@ -181,8 +185,8 @@ app.get('/e/:slug/book', (req, res) => {
     date,
     startIso: start,
     eventType,
-    availability: getAvailability(),
-    bookings: listBookings(),
+    availability: await getAvailability(),
+    bookings: await listBookings(),
   });
   if (!slot) {
     return html(
@@ -213,10 +217,10 @@ app.get('/e/:slug/book', (req, res) => {
       </form>
     </div>`,
   );
-});
+}));
 
-app.post('/e/:slug/book', (req, res) => {
-  const eventType = getEventTypeBySlug(req.params.slug);
+app.post('/e/:slug/book', wrap(async (req, res) => {
+  const eventType = await getEventTypeBySlug(req.params.slug);
   if (!eventType) return res.status(404).send('Not found');
   const missing = requireFields(req.body, ['name', 'email', 'phone', 'dentalOfficeName', 'start']);
   if (missing.length) {
@@ -228,13 +232,13 @@ app.post('/e/:slug/book', (req, res) => {
     date,
     startIso: start,
     eventType,
-    availability: getAvailability(),
-    bookings: listBookings(),
+    availability: await getAvailability(),
+    bookings: await listBookings(),
   });
   if (!slot) {
     return html(res, 'Time unavailable', `<div class="card"><h1>That time was just taken</h1><p><a class="btn" href="/e/${esc(eventType.slug)}">Pick another time</a></p></div>`);
   }
-  const booking = createBooking({
+  const booking = await createBooking({
     eventTypeId: eventType.id,
     eventTypeSlug: eventType.slug,
     eventTypeName: eventType.name,
@@ -249,10 +253,10 @@ app.post('/e/:slug/book', (req, res) => {
   });
   dispatch('booking.created', bookingCreatedPayload(booking, eventType));
   res.redirect(`/confirmation/${encodeURIComponent(booking.id)}`);
-});
+}));
 
-app.get('/confirmation/:id', (req, res) => {
-  const booking = getBooking(req.params.id);
+app.get('/confirmation/:id', wrap(async (req, res) => {
+  const booking = await getBooking(req.params.id);
   if (!booking) return res.status(404).send(layout({ title: 'Not found', body: '<h1>Booking not found</h1>' }));
   html(
     res,
@@ -266,16 +270,16 @@ app.get('/confirmation/:id', (req, res) => {
       <p><a class="btn" href="/">Book another time</a></p>
     </div>`,
   );
-});
+}));
 
-function adminPage({ error = '', notice = '' } = {}) {
-  const eventTypes = listEventTypes();
-  const availability = getAvailability();
-  const bookings = listBookings();
+async function adminPage({ error = '', notice = '' } = {}) {
+  const eventTypes = await listEventTypes();
+  const availability = await getAvailability();
+  const bookings = await listBookings();
   const dayNames = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   const hoursRows = dayNames
     .map((label, i) => {
-      const day = availability.days[i] || availability.days[String(i)];
+      const day = availability.days[i] || availability.days[String(i)] || { enabled: false, start: '09:00', end: '17:00' };
       return `<div class="hours-row">
         <strong>${label}</strong>
         <label><input type="checkbox" name="enabled_${i}" ${day.enabled ? 'checked' : ''}> Open</label>
@@ -363,22 +367,22 @@ function adminPage({ error = '', notice = '' } = {}) {
     </div>`;
 }
 
-app.get('/admin', (_req, res) => {
-  html(res, 'Admin', adminPage());
-});
+app.get('/admin', wrap(async (_req, res) => {
+  html(res, 'Admin', await adminPage());
+}));
 
-app.post('/admin/event-types', (req, res) => {
+app.post('/admin/event-types', wrap(async (req, res) => {
   try {
-    const before = req.body.id ? getEventTypeById(req.body.id) : null;
-    const saved = saveEventType(req.body);
+    const before = req.body.id ? await getEventTypeById(req.body.id) : null;
+    const saved = await saveEventType(req.body);
     dispatch('eventType.saved', eventTypeSavedPayload(saved, before ? 'updated' : 'created'));
     res.redirect('/admin');
   } catch (error) {
-    html(res, 'Admin', adminPage({ error: error.message }));
+    html(res, 'Admin', await adminPage({ error: error.message }));
   }
-});
+}));
 
-app.post('/admin/availability', (req, res) => {
+app.post('/admin/availability', wrap(async (req, res) => {
   try {
     const days = {};
     for (let i = 0; i <= 6; i += 1) {
@@ -388,18 +392,18 @@ app.post('/admin/availability', (req, res) => {
         end: req.body[`end_${i}`],
       };
     }
-    const saved = saveAvailability({ days });
+    const saved = await saveAvailability({ days });
     dispatch('availability.saved', availabilitySavedPayload(saved));
     res.redirect('/admin');
   } catch (error) {
-    html(res, 'Admin', adminPage({ error: error.message }));
+    html(res, 'Admin', await adminPage({ error: error.message }));
   }
-});
+}));
 
-app.post('/admin/bookings/:id/cancel', (req, res) => {
-  const booking = cancelBooking(req.params.id);
+app.post('/admin/bookings/:id/cancel', wrap(async (req, res) => {
+  const booking = await cancelBooking(req.params.id);
   if (booking) {
-    const eventType = getEventTypeById(booking.eventTypeId) || {
+    const eventType = (await getEventTypeById(booking.eventTypeId)) || {
       id: booking.eventTypeId,
       slug: booking.eventTypeSlug,
       name: booking.eventTypeName,
@@ -411,6 +415,11 @@ app.post('/admin/bookings/:id/cancel', (req, res) => {
     dispatch('booking.canceled', bookingCanceledPayload(booking, eventType));
   }
   res.redirect('/admin');
+}));
+
+app.use((error, _req, res, _next) => {
+  console.error(error);
+  res.status(500).send('Something went wrong');
 });
 
 app.listen(PORT, '0.0.0.0', () => {
