@@ -41,6 +41,16 @@ import {
   dispatch,
   eventTypeSavedPayload,
 } from './api/index.js';
+import {
+  clearStaffSession,
+  createStaffSession,
+  csrfField,
+  issueLoginCsrf,
+  loginCsrfOk,
+  passwordMatches,
+  requireStaff,
+  staffPasswordConfigured,
+} from './auth.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -67,8 +77,45 @@ app.get('/api/event-types', wrap(async (_req, res) => {
   res.json({ timezone: 'America/Chicago', eventTypes: await listEventTypes() });
 }));
 
-app.get('/api/bookings', wrap(async (_req, res) => {
+app.get('/api/bookings', requireStaff, wrap(async (_req, res) => {
   res.json({ timezone: 'America/Chicago', bookings: await listBookings() });
+}));
+
+app.get('/staff/login', wrap(async (req, res) => {
+  const csrf = await issueLoginCsrf(res);
+  const next = typeof req.query.next === 'string' && req.query.next.startsWith('/') ? req.query.next : '/tech';
+  html(
+    res,
+    'Staff sign-in',
+    `<div class="card" style="max-width:420px">
+      <h1>Staff sign-in</h1>
+      <p class="lead">Enter the staff password to open admin, tech setup, and the booking list.</p>
+      ${req.query.error ? `<p class="flash">${esc(req.query.error)}</p>` : ''}
+      ${!(await staffPasswordConfigured()) ? '<p class="flash">Staff password is not configured.</p>' : ''}
+      <form method="post" action="/staff/login">
+        <input type="hidden" name="csrf" value="${esc(csrf)}">
+        <input type="hidden" name="next" value="${esc(next)}">
+        <label for="password">Staff password</label>
+        <input id="password" name="password" type="password" required>
+        <p><button type="submit">Sign in</button></p>
+      </form>
+    </div>`,
+  );
+}));
+
+app.post('/staff/login', wrap(async (req, res) => {
+  if (!(await loginCsrfOk(req, req.body.csrf))) return res.status(403).send('Invalid CSRF token');
+  if (!(await passwordMatches(req.body.password))) {
+    return res.redirect('/staff/login?error=Wrong%20password');
+  }
+  await createStaffSession(res);
+  const next = typeof req.body.next === 'string' && req.body.next.startsWith('/') ? req.body.next : '/tech';
+  res.redirect(next);
+}));
+
+app.post('/staff/logout', requireStaff, wrap(async (_req, res) => {
+  clearStaffSession(res);
+  res.redirect('/');
 }));
 
 app.get('/api/slots', wrap(async (req, res) => {
@@ -296,7 +343,8 @@ app.get('/confirmation/:id', wrap(async (req, res) => {
   );
 }));
 
-async function adminPage({ error = '', notice = '' } = {}) {
+async function adminPage({ error = '', notice = '', staff = null } = {}) {
+  const csrf = csrfField(staff);
   const eventTypes = await listEventTypes();
   const availability = await getAvailability();
   const bookings = await listBookings();
@@ -317,6 +365,7 @@ async function adminPage({ error = '', notice = '' } = {}) {
     .map(
       (eventType) => `
       <form class="card" method="post" action="/admin/event-types">
+        ${csrf}
         <input type="hidden" name="id" value="${esc(eventType.id)}">
         <h2>Edit ${esc(eventType.name)}</h2>
         <label>Name</label><input name="name" value="${esc(eventType.name)}" required>
@@ -346,7 +395,7 @@ async function adminPage({ error = '', notice = '' } = {}) {
             <td>${esc(booking.status)}</td>
             <td>${
               booking.status === 'confirmed'
-                ? `<form method="post" action="/admin/bookings/${esc(booking.id)}/cancel"><button class="btn secondary" type="submit">Cancel</button></form>`
+                ? `<form method="post" action="/admin/bookings/${esc(booking.id)}/cancel">${csrf}<button class="btn secondary" type="submit">Cancel</button></form>`
                 : ''
             }</td>
           </tr>`,
@@ -360,6 +409,7 @@ async function adminPage({ error = '', notice = '' } = {}) {
     ${notice ? `<p class="ok">${esc(notice)}</p>` : ''}
     <div class="stack">
       <form class="card" method="post" action="/admin/event-types">
+        ${csrf}
         <h2>Add event type</h2>
         <label>Name</label><input name="name" required>
         <label>Slug</label><input name="slug" placeholder="intro-call" required>
@@ -377,6 +427,7 @@ async function adminPage({ error = '', notice = '' } = {}) {
       </form>
       ${eventForms}
       <form class="card" method="post" action="/admin/availability">
+        ${csrf}
         <h2>Weekly hours (America/Chicago)</h2>
         <div class="hours">${hoursRows}</div>
         <p><button type="submit">Save hours</button></p>
@@ -391,22 +442,22 @@ async function adminPage({ error = '', notice = '' } = {}) {
     </div>`;
 }
 
-app.get('/admin', wrap(async (_req, res) => {
-  html(res, 'Admin', await adminPage());
+app.get('/admin', requireStaff, wrap(async (req, res) => {
+  html(res, 'Admin', await adminPage({ staff: req.staff }));
 }));
 
-app.post('/admin/event-types', wrap(async (req, res) => {
+app.post('/admin/event-types', requireStaff, wrap(async (req, res) => {
   try {
     const before = req.body.id ? await getEventTypeById(req.body.id) : null;
     const saved = await saveEventType(req.body);
     dispatch('eventType.saved', eventTypeSavedPayload(saved, before ? 'updated' : 'created'));
     res.redirect('/admin');
   } catch (error) {
-    html(res, 'Admin', await adminPage({ error: error.message }));
+    html(res, 'Admin', await adminPage({ error: error.message, staff: req.staff }));
   }
 }));
 
-app.post('/admin/availability', wrap(async (req, res) => {
+app.post('/admin/availability', requireStaff, wrap(async (req, res) => {
   try {
     const days = {};
     for (let i = 0; i <= 6; i += 1) {
@@ -420,11 +471,11 @@ app.post('/admin/availability', wrap(async (req, res) => {
     dispatch('availability.saved', availabilitySavedPayload(saved));
     res.redirect('/admin');
   } catch (error) {
-    html(res, 'Admin', await adminPage({ error: error.message }));
+    html(res, 'Admin', await adminPage({ error: error.message, staff: req.staff }));
   }
 }));
 
-app.post('/admin/bookings/:id/cancel', wrap(async (req, res) => {
+app.post('/admin/bookings/:id/cancel', requireStaff, wrap(async (req, res) => {
   const booking = await cancelBooking(req.params.id);
   if (booking) {
     const eventType = (await getEventTypeById(booking.eventTypeId)) || {
@@ -473,7 +524,7 @@ function hoursFields(availability) {
     .join('');
 }
 
-app.get('/tech', wrap(async (req, res) => {
+app.get('/tech', requireStaff, wrap(async (req, res) => {
   const techs = await listTechs();
   const selectedSlug = String(req.query.tech || techs[0]?.slug || '');
   const tech = selectedSlug ? await getTechBySlug(selectedSlug) : null;
@@ -511,6 +562,7 @@ app.get('/tech', wrap(async (req, res) => {
          : ''
      }
      <form class="card" method="post" action="/tech/save">
+       ${csrfField(req.staff)}
        <h2>${editing ? 'Edit meeting type' : 'Create a meeting type'}</h2>
        ${editing ? `<input type="hidden" name="id" value="${esc(editing.id)}">` : ''}
        <label for="techName">Your name</label>
@@ -531,7 +583,7 @@ app.get('/tech', wrap(async (req, res) => {
   );
 }));
 
-app.post('/tech/save', wrap(async (req, res) => {
+app.post('/tech/save', requireStaff, wrap(async (req, res) => {
   try {
     const tech = await saveTech(req.body.techName);
     const title = String(req.body.title || '').trim();

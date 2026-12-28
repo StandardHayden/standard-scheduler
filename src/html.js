@@ -29,7 +29,6 @@ export function layout({ title, body, extraHead = '' }) {
     <nav>
       <a href="/">Book</a>
       <a href="/tech">Tech</a>
-      <a href="/admin">Admin</a>
     </nav>
   </header>
   <main>${body}</main>
