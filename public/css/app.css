@@ -81,13 +81,34 @@ h1 { margin: 0 0 0.4rem; color: var(--ink); }
 .btn.secondary { background: white; color: var(--ink); border: 1px solid var(--ink); }
 .layout-2 { display: grid; gap: 1.25rem; grid-template-columns: 1.1fr 0.9fr; }
 @media (max-width: 800px) { .layout-2 { grid-template-columns: 1fr; } }
-.cal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+.cal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.75rem;
+  padding: 0 0.15rem;
+}
+.month-nav {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 0.15rem 0.35rem;
+  color: var(--ink);
+  text-decoration: none;
+  line-height: 1;
+}
 .cal {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
+  justify-items: center;
+  align-items: center;
   gap: 0.35rem;
 }
-.cal .dow { text-align: center; font-size: 0.75rem; color: var(--muted); font-weight: 700; }
+.cal .dow { text-align: center; font-size: 0.75rem; color: var(--muted); font-weight: 700; width: 100%; }
 .day {
   min-height: 2.6rem;
   border-radius: 0.55rem;
@@ -148,24 +169,37 @@ th, td { text-align: left; padding: 0.55rem 0.4rem; border-bottom: 1px solid var
   display: grid;
   grid-template-columns: 280px 1fr;
   min-height: 560px;
-  overflow: hidden;
+  overflow: visible;
 }
 .calendly-left { padding: 1.6rem 1.4rem; border-right: 1px solid #e6e6e6; }
 .tech-name { color: #666; font-size: 0.92rem; margin: 0 0 0.4rem; }
 .calendly-left h1 { font-size: 1.7rem; line-height: 1.2; margin: 0 0 1rem; color: #1a1a1a; }
 .detail-row { color: #666; display: flex; gap: 0.5rem; align-items: flex-start; }
-.calendly-right { padding: 1.5rem 1.4rem 1.8rem; }
+.calendly-right { padding: 1.5rem 1.4rem 1.8rem; overflow: visible; }
 .calendly-right h2 { font-size: 1.2rem; margin: 0 0 1rem; }
 .pick-cal .pick-day, .pick-cal .muted-day {
-  width: 2.5rem;
-  height: 2.5rem;
-  margin: 0.15rem auto;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  margin: 0;
+  padding: 0;
   border: 0;
   background: transparent;
-  border-radius: 999px;
-  display: grid;
-  place-items: center;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   color: #b0b0b0;
+  position: relative;
+}
+.pick-cal .pick-day span, .pick-cal .muted-day span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
   position: relative;
 }
 .pick-day.open {
@@ -182,7 +216,9 @@ th, td { text-align: left; padding: 0.55rem 0.4rem; border-bottom: 1px solid var
   border-radius: 50%;
   background: currentColor;
   position: absolute;
-  bottom: 4px;
+  left: 50%;
+  bottom: -7px;
+  transform: translateX(-50%);
 }
 .slots-pane .slot { width: 100%; }
 .slot.selected { background: var(--orange); color: var(--ink); }
@@ -193,4 +229,6 @@ th, td { text-align: left; padding: 0.55rem 0.4rem; border-bottom: 1px solid var
 @media (max-width: 800px) {
   .calendly-card { grid-template-columns: 1fr; }
   .calendly-left { border-right: 0; border-bottom: 1px solid #e6e6e6; }
+  .calendly-right { padding: 1.2rem 0.9rem 1.4rem; }
+  .pick-cal { gap: 0.2rem; }
 }
