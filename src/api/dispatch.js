@@ -14,5 +14,10 @@
  */
 export function dispatch(eventName, payload) {
   // TODO: owner delivery hook — currently logs only; do not send email from this app.
-  console.log('[standard-scheduler dispatch TODO]', eventName, JSON.stringify(payload, null, 2));
+  const bookingId = payload?.booking?.id;
+  if (bookingId) {
+    console.log('[standard-scheduler dispatch TODO]', eventName, bookingId);
+    return;
+  }
+  console.log('[standard-scheduler dispatch TODO]', eventName);
 }

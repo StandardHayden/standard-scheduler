@@ -11,6 +11,14 @@ const databaseUrl = process.env.DATABASE_URL?.trim() ?? '';
 const published = (process.env.CURSOR_APP_ID?.trim() ?? '') !== '';
 const cache = globalThis;
 
+async function getLocal() {
+  cache.dbLocal ??= startLocal().catch((error) => {
+    cache.dbLocal = undefined;
+    throw error;
+  });
+  return cache.dbLocal;
+}
+
 export async function sql(text, params = []) {
   if (databaseUrl !== '') {
     cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
@@ -21,11 +29,31 @@ export async function sql(text, params = []) {
   if (published && !building) {
     throw new Error('DATABASE_URL is not set: declare the database in cursor-app.json and publish again');
   }
-  cache.dbLocal ??= startLocal().catch((error) => {
-    cache.dbLocal = undefined;
-    throw error;
+  return (await (await getLocal()).query(text, params)).rows;
+}
+
+export async function withBookingLock(fn) {
+  if (databaseUrl !== '') {
+    cache.dbPool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
+    const client = await cache.dbPool.connect();
+    try {
+      await client.query('begin');
+      await client.query('select pg_advisory_xact_lock(8142291)');
+      const result = await fn(async (text, params = []) => (await client.query(text, params)).rows);
+      await client.query('commit');
+      return result;
+    } catch (error) {
+      await client.query('rollback').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+  const db = await getLocal();
+  return db.transaction(async (tx) => {
+    await tx.query('select pg_advisory_xact_lock(8142291)');
+    return fn(async (text, params = []) => (await tx.query(text, params)).rows);
   });
-  return (await (await cache.dbLocal).query(text, params)).rows;
 }
 
 async function startLocal() {

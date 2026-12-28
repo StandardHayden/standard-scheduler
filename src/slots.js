@@ -82,9 +82,7 @@ export function generateSlots({ date, eventType, availability, bookings, now = n
   if (!(close > open)) return [];
 
   const step = duration + buffer;
-  const confirmed = (bookings || []).filter(
-    (booking) => booking.status !== 'canceled' && booking.eventTypeId === eventType.id,
-  );
+  const confirmed = (bookings || []).filter((booking) => booking.status !== 'canceled');
 
   const slots = [];
   for (let startMin = open; startMin + duration <= close; startMin += step) {

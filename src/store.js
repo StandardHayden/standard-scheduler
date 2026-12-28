@@ -1,5 +1,6 @@
 import { TIMEZONE } from './timezone.js';
-import { sql } from './db.js';
+import { sql, withBookingLock } from './db.js';
+import { randomBytes } from 'node:crypto';
 
 function mapEventType(row) {
   return {
@@ -311,9 +312,9 @@ export async function saveAvailability(input) {
   return getAvailability();
 }
 
-export async function createBooking(input) {
-  const booking = {
-    id: `bkg_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+function bookingFromInput(input) {
+  return {
+    id: `bkg_${randomBytes(12).toString('hex')}`,
     eventTypeId: input.eventTypeId,
     eventTypeSlug: input.eventTypeSlug,
     eventTypeName: input.eventTypeName,
@@ -330,7 +331,10 @@ export async function createBooking(input) {
     createdAt: new Date().toISOString(),
     canceledAt: null,
   };
-  await sql(
+}
+
+async function insertBooking(query, booking) {
+  await query(
     `insert into bookings
       (id, event_type_id, event_type_slug, event_type_name, location_type, start_at, end_at,
        name, email, phone, dental_office_name, notes, status, timezone, created_at, canceled_at)
@@ -355,6 +359,19 @@ export async function createBooking(input) {
     ],
   );
   return booking;
+}
+
+export async function createBooking(input) {
+  return insertBooking(sql, bookingFromInput(input));
+}
+
+export async function createBookingIfAvailable(input, isAvailable) {
+  return withBookingLock(async (query) => {
+    const rows = await query('select * from bookings order by start_at asc');
+    const bookings = rows.map(mapBooking);
+    if (!(await isAvailable(bookings))) return null;
+    return insertBooking(query, bookingFromInput(input));
+  });
 }
 
 export async function cancelBooking(id) {

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   cancelBooking,
-  createBooking,
+  createBookingIfAvailable,
   getAvailability,
   getBooking,
   getEventAvailability,
@@ -236,29 +236,45 @@ app.post('/e/:slug/book', wrap(async (req, res) => {
   }
   const start = String(req.body.start);
   const date = zonedParts(new Date(start)).ymd;
+  const availability = await getAvailability();
   const slot = findSlot({
     date,
     startIso: start,
     eventType,
-    availability: await getAvailability(),
+    availability,
     bookings: await listBookings(),
   });
   if (!slot) {
     return html(res, 'Time unavailable', `<div class="card"><h1>That time was just taken</h1><p><a class="btn" href="/e/${esc(eventType.slug)}">Pick another time</a></p></div>`);
   }
-  const booking = await createBooking({
-    eventTypeId: eventType.id,
-    eventTypeSlug: eventType.slug,
-    eventTypeName: eventType.name,
-    locationType: eventType.locationType,
-    start: slot.start,
-    end: slot.end,
-    name: String(req.body.name).trim(),
-    email: String(req.body.email).trim(),
-    phone: String(req.body.phone).trim(),
-    dentalOfficeName: String(req.body.dentalOfficeName).trim(),
-    notes: String(req.body.notes || '').trim(),
-  });
+  const booking = await createBookingIfAvailable(
+    {
+      eventTypeId: eventType.id,
+      eventTypeSlug: eventType.slug,
+      eventTypeName: eventType.name,
+      locationType: eventType.locationType,
+      start: slot.start,
+      end: slot.end,
+      name: String(req.body.name).trim(),
+      email: String(req.body.email).trim(),
+      phone: String(req.body.phone).trim(),
+      dentalOfficeName: String(req.body.dentalOfficeName).trim(),
+      notes: String(req.body.notes || '').trim(),
+    },
+    (bookings) =>
+      Boolean(
+        findSlot({
+          date,
+          startIso: start,
+          eventType,
+          availability,
+          bookings,
+        }),
+      ),
+  );
+  if (!booking) {
+    return html(res, 'Time unavailable', `<div class="card"><h1>That time was just taken</h1><p><a class="btn" href="/e/${esc(eventType.slug)}">Pick another time</a></p></div>`);
+  }
   dispatch('booking.created', bookingCreatedPayload(booking, eventType));
   res.redirect(`/confirmation/${encodeURIComponent(booking.id)}`);
 }));
@@ -673,27 +689,41 @@ app.post('/book/:techSlug/:eventSlug', wrap(async (req, res) => {
   }
   const start = String(req.body.start);
   const date = zonedParts(new Date(start)).ymd;
+  const availability = await getEventAvailability(eventType.id);
   const slot = findSlot({
     date,
     startIso: start,
     eventType,
-    availability: await getEventAvailability(eventType.id),
+    availability,
     bookings: await listBookings(),
   });
   if (!slot) return res.redirect(`/book/${tech.slug}/${eventType.slug}`);
-  const booking = await createBooking({
-    eventTypeId: eventType.id,
-    eventTypeSlug: eventType.slug,
-    eventTypeName: eventType.name,
-    locationType: eventType.locationType,
-    start: slot.start,
-    end: slot.end,
-    name: String(req.body.name).trim(),
-    email: String(req.body.email).trim(),
-    phone: String(req.body.phone).trim(),
-    dentalOfficeName: String(req.body.dentalOfficeName).trim(),
-    notes: String(req.body.notes || '').trim(),
-  });
+  const booking = await createBookingIfAvailable(
+    {
+      eventTypeId: eventType.id,
+      eventTypeSlug: eventType.slug,
+      eventTypeName: eventType.name,
+      locationType: eventType.locationType,
+      start: slot.start,
+      end: slot.end,
+      name: String(req.body.name).trim(),
+      email: String(req.body.email).trim(),
+      phone: String(req.body.phone).trim(),
+      dentalOfficeName: String(req.body.dentalOfficeName).trim(),
+      notes: String(req.body.notes || '').trim(),
+    },
+    (bookings) =>
+      Boolean(
+        findSlot({
+          date,
+          startIso: start,
+          eventType,
+          availability,
+          bookings,
+        }),
+      ),
+  );
+  if (!booking) return res.redirect(`/book/${tech.slug}/${eventType.slug}`);
   dispatch('booking.created', bookingCreatedPayload(booking, eventType));
   res.redirect(`/confirmation/${encodeURIComponent(booking.id)}`);
 }));
