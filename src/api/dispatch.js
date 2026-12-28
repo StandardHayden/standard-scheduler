@@ -21,7 +21,7 @@ export async function dispatch(eventName, payload) {
   }
 
   const config = readGraphConfig();
-  if (!config.enabled) return;
+  if (!config.enabled) return { skipped: true, mail: false, calendar: false, errors: ['Graph dispatch disabled'] };
 
   try {
     if (eventName === 'booking.created') {

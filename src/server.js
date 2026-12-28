@@ -515,12 +515,19 @@ app.post('/admin/bookings/:id/cancel', requireStaff, wrap(async (req, res) => {
 
 app.post('/admin/graph-test', requireStaff, wrap(async (req, res) => {
   const result = await dispatch('booking.created', testNotificationPayload());
-  const notice = result?.skipped
-    ? 'Graph dispatch disabled'
-    : result?.mail && result?.calendar
-      ? 'Test notification sent.'
-      : 'Test notification failed. Check server logs.';
-  html(res, 'Admin', await adminPage({ notice, staff: req.staff }));
+  let notice = 'Test notification sent.';
+  let error = '';
+  if (result?.skipped) {
+    notice = '';
+    error = 'Graph dispatch disabled. GRAPH_CLIENT_SECRET is not set on this app.';
+  } else if (!(result?.mail && result?.calendar)) {
+    notice = '';
+    const steps = [];
+    if (!result?.mail) steps.push('mail');
+    if (!result?.calendar) steps.push('calendar');
+    error = `Test notification failed at ${steps.join(' and ') || 'dispatch'}: ${(result?.errors || ['no Graph response']).join(' | ')}`;
+  }
+  html(res, 'Admin', await adminPage({ notice, error, staff: req.staff }));
 }));
 
 

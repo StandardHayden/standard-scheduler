@@ -63,6 +63,32 @@ async function withRetry(fn) {
   }
 }
 
+function redactSecrets(text) {
+  return String(text || '')
+    .replace(/client_secret=[^&\s]+/gi, 'client_secret=redacted')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer redacted');
+}
+
+async function readSafeError(response, step) {
+  let detail = '';
+  try {
+    const text = await response.text();
+    const json = text ? JSON.parse(text) : null;
+    if (json?.error && typeof json.error === 'object') {
+      detail = [json.error.code, json.error.message].filter(Boolean).join(' ');
+    } else if (json?.error || json?.error_description) {
+      detail = [json.error, json.error_description].filter(Boolean).join(' ');
+    } else {
+      detail = text;
+    }
+  } catch {
+    detail = '';
+  }
+  const aadsts = detail.match(/AADSTS\d+/)?.[0];
+  const safe = redactSecrets(detail).replace(/\s+/g, ' ').trim().slice(0, 240);
+  return [step, String(response.status), aadsts, safe].filter(Boolean).join(' ');
+}
+
 async function getAccessToken({ config, fetchImpl, timeoutMs }) {
   const state = graphState();
   if (state.accessToken && Date.now() < state.expiresAt) return state.accessToken;
@@ -85,7 +111,7 @@ async function getAccessToken({ config, fetchImpl, timeoutMs }) {
     timeoutMs,
   );
   if (!response.ok) {
-    throw new Error(`token ${response.status}`);
+    throw new Error(await readSafeError(response, 'token'));
   }
   const json = await response.json();
   if (!json.access_token) throw new Error('token missing');
@@ -111,7 +137,7 @@ async function graphRequest({ config, fetchImpl, timeoutMs, path, method = 'GET'
     timeoutMs,
   );
   if (!response.ok) {
-    throw new Error(`graph ${response.status}`);
+    throw new Error(await readSafeError(response, 'graph'));
   }
   if (response.status === 202 || response.status === 204) return null;
   const text = await response.text();

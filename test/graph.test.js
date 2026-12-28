@@ -87,6 +87,29 @@ test('Graph failures stay fail-safe and do not throw', async () => {
   assert.ok(calls >= 2);
 });
 
+test('Graph token errors keep the AADSTS code and omit secrets', async () => {
+  resetGraphTokenCache();
+  const result = await deliverBookingCreated(payload, {
+    config,
+    fetchImpl: async () => ({
+      ok: false,
+      status: 401,
+      async text() {
+        return JSON.stringify({
+          error: 'invalid_client',
+          error_description: 'AADSTS7000215: Invalid client secret provided. client_secret=should-not-leak',
+        });
+      },
+      async json() {
+        return {};
+      },
+    }),
+  });
+  assert.equal(result.mail, false);
+  assert.match(result.errors.join(' '), /AADSTS7000215/);
+  assert.doesNotMatch(result.errors.join(' '), /should-not-leak/);
+});
+
 test('successful Graph delivery returns the calendar event id', async () => {
   resetGraphTokenCache();
   const calls = [];
