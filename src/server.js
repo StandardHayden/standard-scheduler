@@ -51,6 +51,7 @@ import {
   requireStaff,
   staffPasswordConfigured,
 } from './auth.js';
+import { publicBookingRateLimit } from './rate-limit.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -274,7 +275,7 @@ app.get('/e/:slug/book', wrap(async (req, res) => {
   );
 }));
 
-app.post('/e/:slug/book', wrap(async (req, res) => {
+app.post('/e/:slug/book', publicBookingRateLimit, wrap(async (req, res) => {
   const eventType = await getEventTypeBySlug(req.params.slug);
   if (!eventType) return res.status(404).send('Not found');
   const missing = requireFields(req.body, ['name', 'email', 'phone', 'dentalOfficeName', 'start']);
@@ -731,7 +732,7 @@ app.get('/book/:techSlug/:eventSlug', wrap(async (req, res) => {
   }));
 }));
 
-app.post('/book/:techSlug/:eventSlug', wrap(async (req, res) => {
+app.post('/book/:techSlug/:eventSlug', publicBookingRateLimit, wrap(async (req, res) => {
   const tech = await getTechBySlug(req.params.techSlug);
   const eventType = tech ? await getEventTypeForTech(tech.id, req.params.eventSlug) : null;
   if (!tech || !eventType) return res.status(404).send('Not found');

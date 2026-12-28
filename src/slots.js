@@ -1,4 +1,6 @@
-import { TIMEZONE, todayYmd, zonedLocalToUtc, zonedParts } from './timezone.js';
+import { TIMEZONE, addDaysYmd, todayYmd, zonedLocalToUtc, zonedParts } from './timezone.js';
+
+export const MAX_DAYS_AHEAD = 60;
 
 /**
  * @typedef {Object} WeeklyDay
@@ -69,6 +71,8 @@ function occupiedEnd(isoEnd, bufferMinutes) {
  */
 export function generateSlots({ date, eventType, availability, bookings, now = new Date() }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+  const today = todayYmd(now);
+  if (date > addDaysYmd(today, MAX_DAYS_AHEAD)) return [];
   const weekday = zonedParts(zonedLocalToUtc(date, '12:00')).weekday;
   const day = availability?.days?.[String(weekday)];
   if (!day?.enabled) return [];
