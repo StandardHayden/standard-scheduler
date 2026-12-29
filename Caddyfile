@@ -1,0 +1,6 @@
+# Reference only. docker-compose.yml writes the live Caddy config at startup:
+# APP_DOMAIN set  -> that hostname, with automatic HTTPS
+# APP_DOMAIN empty -> :80 plain HTTP, including the droplet IP
+:80 {
+	reverse_proxy app:8080
+}

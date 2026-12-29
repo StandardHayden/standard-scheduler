@@ -11,7 +11,9 @@ npm start
 
 The server listens on `PORT` (default `8080`) and binds `0.0.0.0`. All calendar math uses `America/Chicago`.
 
-Local development without `DATABASE_URL` stores data in `.pglite/`. Production requires Postgres via `DATABASE_URL` and runs migrations on startup. DigitalOcean deploy steps are in [docs/DEPLOY-DIGITALOCEAN.md](docs/DEPLOY-DIGITALOCEAN.md).
+Local development without `DATABASE_URL` stores data in `.pglite/`. Production requires Postgres via `DATABASE_URL` and runs migrations on startup.
+
+Recommended host: one DigitalOcean Basic droplet at $6/month with 1 GiB RAM. See [docs/DEPLOY-DIGITALOCEAN-DROPLET.md](docs/DEPLOY-DIGITALOCEAN-DROPLET.md). The $4/month 512 MiB droplet is not recommended. App Platform is the pricier alternative, about $12/month with a $5 container and a $7 dev database: [docs/DEPLOY-DIGITALOCEAN.md](docs/DEPLOY-DIGITALOCEAN.md).
 
 `GET /healthz` is the health check. Customer booking pages are public. `/admin`, `/tech`, and `GET /api/bookings` require `STAFF_PASSWORD`.
 

@@ -1,0 +1,101 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: scheduler
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: scheduler
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - work_mem=2MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - effective_cache_size=128MB
+      - -c
+      - max_connections=20
+      - -c
+      - wal_buffers=4MB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U scheduler -d scheduler"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 192m
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: "8080"
+      DATABASE_URL: postgres://scheduler:${POSTGRES_PASSWORD}@postgres:5432/scheduler
+      STAFF_PASSWORD: ${STAFF_PASSWORD:?set STAFF_PASSWORD}
+      GRAPH_CLIENT_SECRET: ${GRAPH_CLIENT_SECRET:-}
+      GRAPH_TENANT_ID: ${GRAPH_TENANT_ID:-b2050f50-12ec-4411-9c63-7531d5de553f}
+      GRAPH_CLIENT_ID: ${GRAPH_CLIENT_ID:-a9506a9b-3672-4f0e-bd1f-9af7109adbeb}
+      GRAPH_MAILBOX: ${GRAPH_MAILBOX:-support@standardcomputer.com}
+      GRAPH_NOTIFY_TO: ${GRAPH_NOTIFY_TO:-support@standardcomputer.com}
+      GRAPH_CALENDAR_ID: ${GRAPH_CALENDAR_ID:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+    expose:
+      - "8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8080/healthz').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    mem_limit: 256m
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    # Empty APP_DOMAIN serves plain HTTP on :80, including the droplet IP.
+    # A set APP_DOMAIN lets Caddy request a certificate for that name.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        if [ -n "$$APP_DOMAIN" ]; then
+          printf '%s {\n\treverse_proxy app:8080\n}\n' "$$APP_DOMAIN" > /tmp/Caddyfile
+        else
+          printf ':80 {\n\treverse_proxy app:8080\n}\n' > /tmp/Caddyfile
+        fi
+        exec caddy run --config /tmp/Caddyfile --adapter caddyfile
+    healthcheck:
+      test: ["CMD", "caddy", "version"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+    mem_limit: 64m
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
