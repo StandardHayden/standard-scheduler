@@ -9,9 +9,11 @@ npm install
 npm start
 ```
 
-The server listens on `PORT` (default `3000`). All calendar math uses `America/Chicago`.
+The server listens on `PORT` (default `8080`) and binds `0.0.0.0`. All calendar math uses `America/Chicago`.
 
-Locally, data is stored in `.pglite/`. When published, the app uses Postgres via `DATABASE_URL`.
+Local development without `DATABASE_URL` stores data in `.pglite/`. Production requires Postgres via `DATABASE_URL` and runs migrations on startup. DigitalOcean deploy steps are in [docs/DEPLOY-DIGITALOCEAN.md](docs/DEPLOY-DIGITALOCEAN.md).
+
+`GET /healthz` is the health check. Customer booking pages are public. `/admin`, `/tech`, and `GET /api/bookings` require `STAFF_PASSWORD`.
 
 ## Screens
 

@@ -7,8 +7,7 @@ const MAX_AGE_SEC = 60 * 60 * 12;
 async function staffPassword() {
   const fromEnv = process.env.STAFF_PASSWORD?.trim() || '';
   if (fromEnv) return fromEnv;
-  const published = (process.env.CURSOR_APP_ID?.trim() ?? '') !== '';
-  if (published) return '';
+  if (process.env.NODE_ENV === 'production') return '';
   const rows = await sql('select value from app_secrets where name = $1', ['local_staff_password']);
   if (rows[0]?.value) return rows[0].value;
   const value = randomBytes(18).toString('base64url');

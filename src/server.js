@@ -55,18 +55,29 @@ import {
 } from './auth.js';
 import { publicBookingRateLimit } from './rate-limit.js';
 import { isValidEmail, isValidPhone, isValidStart } from './validate.js';
+import { migrateDatabase, sql } from './db.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 8080;
 const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 app.use(express.urlencoded({ extended: false }));
 app.use(express.json());
 app.use(express.static(path.join(__dirname, '..', 'public')));
 
+app.get('/healthz', wrap(async (_req, res) => {
+  await sql('select 1 as ok');
+  res.json({ ok: true });
+}));
+
 function html(res, title, body) {
   res.type('html').send(layout({ title, body }));
+}
+
+function publicUrl(pathname) {
+  const base = process.env.PUBLIC_BASE_URL?.trim().replace(/\/$/, '') || '';
+  return `${base}${pathname}`;
 }
 
 function requireFields(body, fields) {
@@ -566,16 +577,17 @@ app.get('/tech', requireStaff, wrap(async (req, res) => {
   const editId = String(req.query.event || '');
   const editing = events.find((eventType) => eventType.id === editId) || null;
   const hours = editing ? await getEventAvailability(editing.id) : await getAvailability();
-  const createdPath = req.query.link ? String(req.query.link) : '';
+  const rawLink = String(req.query.link || '');
+  const createdPath = rawLink.startsWith('/book/') ? publicUrl(rawLink) : '';
   const eventCards = events
     .map((eventType) => {
-      const path = `/book/${esc(tech.slug)}/${esc(eventType.slug)}`;
+      const path = publicUrl(`/book/${tech.slug}/${eventType.slug}`);
       return `<article class="card">
         <h2>${esc(eventType.name)}</h2>
         <p class="meta">${esc(formatDuration(eventType.durationMinutes))} · ${esc(eventType.locationNote || 'Location note pending')}</p>
         <p><a href="/tech?tech=${esc(tech.slug)}&event=${esc(eventType.id)}">Edit</a></p>
-        <p class="share-link"><code>${path}</code></p>
-        <button class="btn copy-btn" type="button" data-copy="${path}">Copy link</button>
+        <p class="share-link"><code>${esc(path)}</code></p>
+        <button class="btn copy-btn" type="button" data-copy="${esc(path)}">Copy link</button>
       </article>`;
     })
     .join('');
@@ -823,7 +835,9 @@ app.use((error, _req, res, _next) => {
   res.status(500).send('Something went wrong');
 });
 
+await migrateDatabase();
+
 app.listen(PORT, '0.0.0.0', () => {
   logGraphStartup();
-  console.log(`Standard Scheduler listening on http://127.0.0.1:${PORT}`);
+  console.log(`Standard Scheduler listening on 0.0.0.0:${PORT}`);
 });
