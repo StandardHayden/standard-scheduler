@@ -1,0 +1,63 @@
+# DigitalOcean App Platform spec for Standard Scheduler.
+# Deploy from branch main after PR #1 is merged.
+# Until then, change services.web.github.branch to cursor/standard-scheduler-v1-4a99.
+# Set SECRET values in the App Platform UI or with doctl. Do not put secret values in this file.
+name: standard-scheduler
+region: nyc
+services:
+  - name: web
+    github:
+      repo: StandardHayden/standard-scheduler
+      branch: main
+      deploy_on_push: true
+    dockerfile_path: Dockerfile
+    source_dir: /
+    http_port: 8080
+    instance_count: 1
+    instance_size_slug: apps-s-1vcpu-1gb
+    health_check:
+      http_path: /healthz
+      initial_delay_seconds: 20
+      period_seconds: 10
+      timeout_seconds: 5
+      success_threshold: 1
+      failure_threshold: 5
+    envs:
+      - key: NODE_ENV
+        scope: RUN_TIME
+        value: production
+      - key: PORT
+        scope: RUN_TIME
+        value: "8080"
+      - key: DATABASE_URL
+        scope: RUN_TIME
+        value: ${db.DATABASE_URL}
+      - key: STAFF_PASSWORD
+        scope: RUN_TIME
+        type: SECRET
+      - key: GRAPH_CLIENT_SECRET
+        scope: RUN_TIME
+        type: SECRET
+      - key: GRAPH_TENANT_ID
+        scope: RUN_TIME
+        value: b2050f50-12ec-4411-9c63-7531d5de553f
+      - key: GRAPH_CLIENT_ID
+        scope: RUN_TIME
+        value: a9506a9b-3672-4f0e-bd1f-9af7109adbeb
+      - key: GRAPH_MAILBOX
+        scope: RUN_TIME
+        value: support@standardcomputer.com
+      - key: GRAPH_NOTIFY_TO
+        scope: RUN_TIME
+        value: support@standardcomputer.com
+      - key: GRAPH_CALENDAR_ID
+        scope: RUN_TIME
+        value: ""
+      - key: PUBLIC_BASE_URL
+        scope: RUN_TIME
+        value: ""
+databases:
+  - name: db
+    engine: PG
+    version: "16"
+    production: false
